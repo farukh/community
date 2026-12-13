@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_assets.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 import '../contacts/contacts_screen.dart';
+import '../promotions/home_sponsor.dart';
 import '../gym/gym_timing_screen.dart';
 import '../updates/notification_inbox_screen.dart';
 import '../water/water_timing_screen.dart';
@@ -397,6 +398,8 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
+
+            const HomeSponsor(),
 
             // Card 3: Emergency
             InkWell(

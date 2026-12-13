@@ -1,0 +1,210 @@
+using Community.Api.Controllers;
+using Community.Api.Data;
+using Community.Api.DTOs;
+using Community.Api.Models;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Xunit;
+
+namespace Community.Api.Tests;
+
+public class PromotionsTests
+{
+    private static readonly DateOnly Start = new(2027, 1, 1);
+    private static readonly CancellationToken Ct = CancellationToken.None;
+    private sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset Now = new(2027, 1, 1, 2, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task Featured_capacity_is_per_category_and_exclusive_Home_uses_all_lanes()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var admin = new AdminPromotionsController(db, new TestClock());
+
+        var both = await Book(admin, PromotionPackage.Both, 1);
+        await Book(admin, PromotionPackage.Featured, 2);
+        await Book(admin, PromotionPackage.Featured, 4);
+        await Book(admin, PromotionPackage.Featured, 6); // Plumbers is independent.
+        Assert.IsType<ConflictObjectResult>((await admin.Create(
+            new(5, PromotionPackage.Featured, Start, Start, 50), Ct)).Result);
+        Assert.IsType<ConflictObjectResult>((await admin.Create(
+            new(5, PromotionPackage.Both, Start, Start, 50, SharedHome: true), Ct)).Result);
+
+        var cancelled = GetOk(await admin.Cancel(both.Id, Ct));
+        Assert.Equal(0, cancelled.BalanceDue);
+        Assert.Equal("Void", cancelled.PaymentStatus);
+        await Book(admin, PromotionPackage.Featured, 5);
+        var home = await Book(admin, PromotionPackage.Home, 5, shared: true);
+        await Book(admin, PromotionPackage.Home, 4, shared: true);
+        await Book(admin, PromotionPackage.Home, 1, shared: true);
+        Assert.IsType<ConflictObjectResult>((await admin.Create(
+            new(6, PromotionPackage.Home, Start, Start, 50, SharedHome: true), Ct)).Result);
+        Assert.IsType<ConflictObjectResult>((await admin.Create(
+            new(6, PromotionPackage.Home, Start, Start, 50), Ct)).Result);
+        Assert.IsType<BadRequestObjectResult>((await admin.Create(
+            new(3, PromotionPackage.Home, Start, Start, 50), Ct)).Result);
+        Assert.IsType<BadRequestObjectResult>(await admin.SetCategory("Emergency", new(true), Ct));
+
+        await admin.RecordPayment(home.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
+        var active = await new PromotionsController(db, new TestClock()).ActiveV11(Ct);
+        Assert.Equal(5, Assert.Single(active.HomeSponsors).ContactId);
+        Assert.Equal("+923001234567", Assert.Single(active.HomeSponsors).WhatsAppNumber);
+        await admin.SetCategory("BusinessContacts", new(false), Ct);
+        Assert.Empty((await new PromotionsController(db, new TestClock()).ActiveV11(Ct)).HomeSponsors);
+    }
+
+    [Fact]
+    public async Task Partial_payment_retries_activation_pause_and_Pakistan_midnight_expiry()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var clock = new TestClock();
+        var admin = new AdminPromotionsController(db, clock);
+        var residents = new PromotionsController(db, clock);
+        var booking = await Book(admin, PromotionPackage.Both, 1);
+        Assert.Equal(new PublicPromotionsDto(null, null), await residents.Active(Ct));
+
+        var payment = new RecordPromotionPaymentRequest(Guid.NewGuid(), Start, 30, "transfer", "TX-1");
+        var partial = GetOk(await admin.RecordPayment(booking.Id, payment, Ct));
+        Assert.Equal("Part-paid", partial.PaymentStatus);
+        Assert.Equal(70, partial.BalanceDue);
+        Assert.Equal(30, GetOk(await admin.RecordPayment(booking.Id, payment, Ct)).AmountReceived);
+        Assert.Single(await db.PromotionPayments.ToListAsync());
+        Assert.IsType<ConflictObjectResult>((await admin.RecordPayment(booking.Id,
+            payment with { Id = Guid.NewGuid(), Reference = "tx-1" }, Ct)).Result);
+        Assert.Null((await residents.Active(Ct)).Home);
+        Assert.IsType<BadRequestObjectResult>((await admin.RecordPayment(booking.Id,
+            new(Guid.NewGuid(), Start, 71, "cash", null), Ct)).Result);
+
+        var full = GetOk(await admin.RecordPayment(booking.Id, new(Guid.NewGuid(), Start, 70, "cash", null), Ct));
+        Assert.Equal("Active", full.Status);
+        Assert.Equal(0, full.BalanceDue);
+        Assert.Equal("Example shop", (await residents.Active(Ct)).Home?.Name);
+        Assert.Equal(1, (await residents.Active(Ct)).FeaturedContactId);
+        Assert.IsType<ConflictObjectResult>((await admin.Cancel(booking.Id, Ct)).Result);
+
+        await admin.Pause(booking.Id, new(true), Ct);
+        Assert.Equal(new PublicPromotionsDto(null, null), await residents.Active(Ct));
+        await admin.Pause(booking.Id, new(false), Ct);
+        clock.Now = new DateTimeOffset(2027, 1, 1, 18, 59, 59, TimeSpan.Zero);
+        Assert.NotNull((await residents.Active(Ct)).Home);
+        clock.Now = clock.Now.AddSeconds(1);
+        Assert.Equal(new PublicPromotionsDto(null, null), await residents.Active(Ct));
+    }
+
+    [Fact]
+    public async Task Editing_an_unpaid_booking_keeps_unchanged_slots_and_releases_moved_dates()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var admin = new AdminPromotionsController(db, new TestClock());
+        var initial = await Book(admin, PromotionPackage.Home, 1);
+        var next = Start.AddDays(1);
+        var other = await admin.Create(new(2, PromotionPackage.Home, next, next, 100), Ct);
+        Assert.Equal(201, Assert.IsType<ObjectResult>(other.Result).StatusCode);
+        var conflict = await admin.Edit(initial.Id, new(1, PromotionPackage.Both, Start, next, 200), Ct);
+        Assert.IsType<ConflictObjectResult>(conflict.Result);
+        Assert.Equal(3, await db.PromotionSlots.CountAsync(s => s.PromotionId == initial.Id));
+        Assert.Equal(100, (await db.Promotions.FindAsync(initial.Id))!.AmountBilled);
+
+        var same = GetOk(await admin.Edit(initial.Id, new(1, PromotionPackage.Home, Start, Start, 125), Ct));
+        Assert.Equal(125, same.BalanceDue);
+        var later = Start.AddDays(2);
+        var changed = GetOk(await admin.Edit(initial.Id, new(4, PromotionPackage.Both, later, later, 150, true), Ct));
+        Assert.Equal(initial.Id, changed.Id);
+        Assert.Equal(4, changed.ContactId);
+        Assert.Equal(later, changed.StartsOn);
+        Assert.True(changed.SharedHome);
+        var moved = await db.PromotionSlots.Where(s => s.PromotionId == initial.Id).ToListAsync();
+        Assert.Equal(2, moved.Count);
+        Assert.All(moved, s => Assert.Equal(later, s.Day));
+        await Book(admin, PromotionPackage.Home, 1); // Original date is available again.
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(100)]
+    public async Task Cancelling_a_partly_or_fully_paid_booking_preserves_the_payment_and_frees_both_slots(int amount)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var clock = new TestClock();
+        var admin = new AdminPromotionsController(db, clock);
+        var booking = await Book(admin, PromotionPackage.Both, 1);
+        var payment = new RecordPromotionPaymentRequest(Guid.NewGuid(), Start, amount, "transfer", "TX-CANCEL");
+        await admin.RecordPayment(booking.Id, payment, Ct);
+        Assert.IsType<ConflictObjectResult>((await admin.Edit(booking.Id,
+            new(1, PromotionPackage.Both, Start, Start, 120), Ct)).Result);
+        Assert.IsType<ConflictObjectResult>((await admin.Cancel(booking.Id, Ct)).Result);
+
+        var cancelled = GetOk(await admin.Cancel(booking.Id, Ct, paymentAcknowledged: true));
+        Assert.Equal("Cancelled", cancelled.Status);
+        Assert.Equal("Payment recorded", cancelled.PaymentStatus);
+        Assert.Equal(amount, cancelled.AmountReceived);
+        Assert.Equal(0, cancelled.BalanceDue);
+        Assert.Equal("TX-CANCEL", Assert.Single(cancelled.Payments).Reference);
+        Assert.Equal(payment.Id, Assert.Single(await db.PromotionPayments.ToListAsync()).Id);
+        Assert.Empty(await db.PromotionSlots.Where(s => s.PromotionId == booking.Id).ToListAsync());
+        Assert.Empty((await new PromotionsController(db, clock).ActiveV11(Ct)).HomeSponsors);
+        Assert.IsType<ConflictObjectResult>((await admin.RecordPayment(booking.Id,
+            new(Guid.NewGuid(), Start, 1, "cash", null), Ct)).Result);
+        await Book(admin, PromotionPackage.Both, 1);
+    }
+
+    [Fact]
+    public void Sql_server_migration_is_additive_and_Admin_role_is_required()
+    {
+        using var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer("Server=localhost;Database=ToolingOnly;Integrated Security=true").Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+        var sql = db.GetService<IMigrator>().GenerateScript("20261210221500_AddContactCategories");
+        Assert.Contains("CREATE TABLE [Promotions]", sql);
+        Assert.Contains("PRIMARY KEY ([Placement], [Day])", sql);
+        Assert.Contains("ADD [WhatsAppNumber]", sql);
+        Assert.Contains("[Day], [Lane]", sql);
+        Assert.Equal("Admin", Assert.Single(typeof(AdminPromotionsController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>()).Roles);
+    }
+
+    private static PromotionDto GetOk(ActionResult<PromotionDto> result) =>
+        Assert.IsType<PromotionDto>(Assert.IsType<OkObjectResult>(result.Result).Value);
+
+    private static async Task<PromotionDto> Book(AdminPromotionsController controller, PromotionPackage package, int contact, bool shared = false)
+    {
+        var result = await controller.Create(new(contact, package, Start, Start, 100, shared), Ct);
+        var created = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(201, created.StatusCode);
+        return Assert.IsType<PromotionDto>(created.Value);
+    }
+
+    private static async Task<ApplicationDbContext> CreateDatabase(SqliteConnection connection)
+    {
+        var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        db.ContactCategories.AddRange(
+            new ContactCategory { Code = "BusinessContacts", Name = "Business Contacts", NormalizedName = "BUSINESS CONTACTS", AllowPromotions = true },
+            new ContactCategory { Code = "Plumbers", Name = "Plumbers", NormalizedName = "PLUMBERS", AllowPromotions = true },
+            new ContactCategory { Code = "Emergency", Name = "Emergency", NormalizedName = "EMERGENCY" });
+        db.Contacts.AddRange(
+            new Contact { Id = 1, Category = "BusinessContacts", Name = "Example shop" },
+            new Contact { Id = 2, Category = "BusinessContacts", Name = "Another shop" },
+            new Contact { Id = 3, Category = "Emergency", Name = "Emergency operator" },
+            new Contact { Id = 4, Category = "BusinessContacts", Name = "Another listing" },
+            new Contact { Id = 5, Category = "BusinessContacts", Name = "WhatsApp Shop", WhatsAppNumber = "+923001234567" },
+            new Contact { Id = 6, Category = "Plumbers", Name = "A plumber" });
+        await db.SaveChangesAsync();
+        return db;
+    }
+}
