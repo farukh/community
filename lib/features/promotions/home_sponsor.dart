@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/repositories/promotions_repository.dart';
+import 'whatsapp_button.dart';
 
 class HomeSponsor extends StatefulWidget {
   const HomeSponsor({super.key, this.repository});
@@ -17,6 +19,8 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   late final _repository = widget.repository ?? PromotionsRepository();
   late Future<PromotionPlacement> _placement;
   Timer? _refresh;
+  // Start at a random sponsored card per Home open, with manual navigation.
+  int _offset = Random().nextInt(6);
 
   @override
   void initState() {
@@ -45,12 +49,15 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   Widget build(BuildContext context) => FutureBuilder<PromotionPlacement>(
     future: _placement,
     builder: (context, snapshot) {
-      final business = snapshot.data?.home;
-      final name = business?['name'];
+      final sponsors = snapshot.data?.sponsors ?? const [];
+      if (sponsors.isEmpty) return const SizedBox.shrink();
+      final index = _offset % sponsors.length;
+      final business = sponsors[index];
+      final name = business['name'];
       if (name is! String || name.isEmpty) return const SizedBox.shrink();
-      final description = business?['description'] as String?;
+      final description = business['description'] as String?;
       final phone =
-          (business?['phoneNumber'] ?? business?['secondaryNumber']) as String?;
+          (business['phoneNumber'] ?? business['secondaryNumber']) as String?;
       return Container(
         width: double.infinity,
         margin: const EdgeInsets.only(top: 12, bottom: 16),
@@ -63,7 +70,27 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Sponsored', style: TextStyle(fontSize: 12)),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text('Sponsored', style: TextStyle(fontSize: 12)),
+                ),
+                if (sponsors.length > 1) ...[
+                  IconButton(
+                    tooltip: 'Previous sponsor',
+                    icon: const Icon(Icons.chevron_left),
+                    onPressed: () =>
+                        setState(() => _offset = (index - 1) % sponsors.length),
+                  ),
+                  Text('${index + 1} / ${sponsors.length}'),
+                  IconButton(
+                    tooltip: 'Next sponsor',
+                    icon: const Icon(Icons.chevron_right),
+                    onPressed: () => setState(() => _offset = index + 1),
+                  ),
+                ],
+              ],
+            ),
             Text(name, style: Theme.of(context).textTheme.titleMedium),
             if (description != null && description.isNotEmpty)
               Text(description),
@@ -84,6 +111,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
                   }
                 },
               ),
+            WhatsAppButton(number: business['whatsAppNumber'] as String?),
           ],
         ),
       );

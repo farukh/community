@@ -15,6 +15,7 @@ public class Contact
     public string? PhoneNumber { get; set; }
 
     public string? SecondaryNumber { get; set; }
+    public string? WhatsAppNumber { get; set; }
 
     public int SortOrder { get; set; }
 }

@@ -10,7 +10,8 @@ public sealed record ContactDto(
     string? Description,
     string? PhoneNumber,
     string? SecondaryNumber,
-    int SortOrder)
+    int SortOrder,
+    string? WhatsAppNumber = null)
 {
     public static ContactDto From(Contact entity) =>
         new(
@@ -20,7 +21,8 @@ public sealed record ContactDto(
             entity.Description,
             entity.PhoneNumber,
             entity.SecondaryNumber,
-            entity.SortOrder);
+            entity.SortOrder,
+            entity.WhatsAppNumber);
 }
 
 public sealed class SaveContactRequest
@@ -44,6 +46,16 @@ public sealed class SaveContactRequest
     [RegularExpression(PhonePattern, ErrorMessage = "Phone number may contain only digits, spaces, +, -, and brackets.")]
     public string? SecondaryNumber { get; init; }
 
+    [RegularExpression(@"^\+[1-9][0-9]{7,14}$", ErrorMessage = "Enter WhatsApp in international format, for example +923001234567.")]
+    public string? WhatsAppNumber
+    {
+        get => _whatsAppNumber;
+        init { _whatsAppNumber = value; _whatsAppSpecified = true; }
+    }
+
+    private readonly string? _whatsAppNumber;
+    private readonly bool _whatsAppSpecified;
+
     [Range(0, 1000)]
     public int SortOrder { get; init; }
 
@@ -55,6 +67,7 @@ public sealed class SaveContactRequest
         entity.PhoneNumber = Normalize(PhoneNumber);
         entity.SecondaryNumber = Normalize(SecondaryNumber);
         entity.SortOrder = SortOrder;
+        if (_whatsAppSpecified) entity.WhatsAppNumber = Normalize(WhatsAppNumber);
     }
 
     private static string? Normalize(string? value) =>

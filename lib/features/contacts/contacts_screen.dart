@@ -11,6 +11,7 @@ import '../../data/repositories/hospitals_repository.dart';
 import '../../data/repositories/promotions_repository.dart';
 import '../../shared/widgets/async_state_views.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
+import '../promotions/whatsapp_button.dart';
 
 class ContactsScreen extends StatefulWidget {
   final bool showBackButton;
@@ -39,7 +40,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
   List<ContactCategoryInfo> _categories = const [];
   bool _categoryLoadFailed = false;
-  int? _featuredContactId;
+  Set<int> _featuredContactIds = const {};
   int _loadGeneration = 0;
   late final PromotionsRepository _promotions =
       widget.promotionsRepository ?? PromotionsRepository();
@@ -53,17 +54,16 @@ class _ContactsScreenState extends State<ContactsScreen> {
   Future<void> _loadPromotion(int generation) async {
     final placement = await _promotions.active();
     if (!mounted || generation != _loadGeneration) return;
-    setState(() => _featuredContactId = placement.featuredContactId);
+    setState(() => _featuredContactIds = placement.featured);
   }
 
   List<CommunityContact> _directoryContacts(String category) {
     final contacts = _inCategory(category);
-    if (category != promotionBusinessCategory || _featuredContactId == null) {
-      return contacts;
-    }
-    final index = contacts.indexWhere((x) => x.id == _featuredContactId);
-    if (index > 0) contacts.insert(0, contacts.removeAt(index));
-    return contacts;
+    if (_featuredContactIds.isEmpty) return contacts;
+    return [
+      ...contacts.where((contact) => _featuredContactIds.contains(contact.id)),
+      ...contacts.where((contact) => !_featuredContactIds.contains(contact.id)),
+    ];
   }
 
   List<CommunityContact> _contacts = const [];
@@ -81,7 +81,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
     final generation = ++_loadGeneration;
     _loadPromotion(generation);
     setState(() {
-      _featuredContactId = null;
+      _featuredContactIds = const {};
       _loading = true;
       _error = null;
     });
@@ -230,9 +230,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
           _DirectorySection(
             title: category.name,
             contacts: _directoryContacts(category.code),
-            featuredContactId: category.code == promotionBusinessCategory
-                ? _featuredContactId
-                : null,
+            featuredContactIds: _featuredContactIds,
           ),
     ];
   }
@@ -372,12 +370,12 @@ class _DirectorySection extends StatelessWidget {
   final String title;
   final String? badge;
   final List<CommunityContact> contacts;
-  final int? featuredContactId;
+  final Set<int> featuredContactIds;
 
   const _DirectorySection({
     required this.title,
     this.badge,
-    this.featuredContactId,
+    this.featuredContactIds = const {},
     required this.contacts,
   });
 
@@ -440,7 +438,7 @@ class _DirectorySection extends StatelessWidget {
           for (final contact in contacts)
             _ServiceRow(
               contact: contact,
-              sponsored: featuredContactId == contact.id,
+              sponsored: featuredContactIds.contains(contact.id),
             ),
         ],
       ),
@@ -501,6 +499,7 @@ class _ServiceRow extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                if (sponsored) WhatsAppButton(number: contact.whatsAppNumber),
                 if (contact.description != null)
                   Text(
                     contact.description!,

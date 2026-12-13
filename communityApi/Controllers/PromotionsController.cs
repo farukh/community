@@ -12,7 +12,11 @@ internal static class PromotionRules
 {
     internal const string Category = "BusinessContacts";
     internal const string Home = "home";
-    internal const string Featured = "featured-business";
+    internal const int Capacity = 3;
+    private static readonly HashSet<string> Protected = new(
+        ["Emergency", "Security", "Maintenance", "Water", "Shuttle"], StringComparer.OrdinalIgnoreCase);
+    internal static bool CanEnable(string code) => !Protected.Contains(code);
+    internal static string FeaturedFor(string category) => "featured:" + category;
     internal static DateOnly Today(TimeProvider clock) =>
         DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(5)).DateTime);
     internal static bool ValidMoney(decimal amount) =>
@@ -28,20 +32,34 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
     [HttpGet("active")]
     public async Task<PublicPromotionsDto> Active(CancellationToken ct)
     {
+        var placements = await ActiveV11(ct);
+        return new(placements.HomeSponsors.FirstOrDefault(),
+            placements.FeaturedContactIds.Count > 0 ? placements.FeaturedContactIds[0] : null);
+    }
+
+    [HttpGet("active-v11")]
+    public async Task<ActivePromotionsDto> ActiveV11(CancellationToken ct)
+    {
         var today = PromotionRules.Today(clock);
         var visible = await (
             from slot in db.PromotionSlots.AsNoTracking()
             join contact in db.Contacts.AsNoTracking()
                 on slot.Promotion.ContactId equals contact.Id
+            join category in db.ContactCategories.AsNoTracking()
+                on contact.Category equals category.Code
             where slot.Day == today && !slot.Promotion.Paused && !slot.Promotion.Cancelled
-                && slot.Promotion.AmountReceived >= slot.Promotion.AmountBilled
-                && contact.Category == PromotionRules.Category
-            select new { slot.Placement, Business = new PublicPromotionDto(
-                contact.Id, contact.Name, contact.Description, contact.PhoneNumber, contact.SecondaryNumber) }
+                && slot.Promotion.AmountReceived >= slot.Promotion.AmountBilled && category.AllowPromotions
+            orderby slot.PromotionId
+            select new { slot.Placement, Category = category.Code, Business = new PublicPromotionDto(
+                contact.Id, contact.Name, contact.Description, contact.PhoneNumber, contact.SecondaryNumber,
+                contact.WhatsAppNumber) }
         ).ToListAsync(ct);
+        var eligible = visible.Where(x => PromotionRules.CanEnable(x.Category)).ToList();
         return new(
-            visible.SingleOrDefault(x => x.Placement == PromotionRules.Home)?.Business,
-            visible.SingleOrDefault(x => x.Placement == PromotionRules.Featured)?.Business.ContactId);
+            eligible.Where(x => x.Placement == PromotionRules.Home).Select(x => x.Business)
+                .DistinctBy(x => x.ContactId).ToList(),
+            eligible.Where(x => x.Placement == PromotionRules.FeaturedFor(x.Category))
+                .Select(x => x.Business.ContactId).Distinct().ToList());
     }
 }
 
@@ -61,8 +79,47 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         return Ok(bookings.Select(Describe).ToList());
     }
 
+    [HttpGet("categories")]
+    public async Task<List<PromotionCategoryDto>> Categories(CancellationToken ct)
+    {
+        var categories = await db.ContactCategories.AsNoTracking()
+            .OrderBy(x => x.SortOrder).ThenBy(x => x.Name).ToListAsync(ct);
+        return categories.Select(category => new PromotionCategoryDto(category.Code,
+            category.Name, category.AllowPromotions && PromotionRules.CanEnable(category.Code),
+            PromotionRules.CanEnable(category.Code))).ToList();
+    }
+
+    [HttpPut("categories/{code}")]
+    public async Task<IActionResult> SetCategory(string code, SetPromotionCategoryRequest request, CancellationToken ct)
+    {
+        var category = await db.ContactCategories.FindAsync([code], ct);
+        if (category is null) return NotFound();
+        if (request.Allowed && !PromotionRules.CanEnable(category.Code))
+            return BadRequest(new { message = "Essential service categories cannot be promoted." });
+        category.AllowPromotions = request.Allowed;
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
     [HttpPost]
-    public async Task<ActionResult<PromotionDto>> Create(CreatePromotionRequest request, CancellationToken ct)
+    public Task<ActionResult<PromotionDto>> Create(CreatePromotionRequest request, CancellationToken ct) =>
+        SaveBooking(request, null, ct);
+
+    [HttpPut("{id:int}")]
+    public async Task<ActionResult<PromotionDto>> Edit(int id, CreatePromotionRequest request, CancellationToken ct)
+    {
+        var booking = await db.Promotions.Include(x => x.Slots).Include(x => x.Payments)
+            .SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (booking is null) return NotFound();
+        if (booking.Cancelled || booking.EndsOn < Today)
+            return Conflict(new { message = "Only current or upcoming bookings can be edited." });
+        if (booking.AmountReceived != 0 || booking.Payments.Count != 0)
+            return Conflict(new { message = "This booking has a payment. Cancel it if you need to free the dates; payment history will be kept." });
+        return await SaveBooking(request, booking, ct);
+    }
+
+    private async Task<ActionResult<PromotionDto>> SaveBooking(
+        CreatePromotionRequest request, Promotion? existing, CancellationToken ct)
     {
         if (!Enum.IsDefined(request.Package))
             return BadRequest(new { message = "Choose one of the three packages." });
@@ -71,33 +128,67 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         if (!PromotionRules.ValidMoney(request.AmountBilled))
             return BadRequest(new { message = "Enter a positive PKR price with up to two decimal places." });
 
-        var contact = await db.Contacts.AsNoTracking().SingleOrDefaultAsync(
-            x => x.Id == request.ContactId && x.Category == PromotionRules.Category, ct);
-        if (contact is null)
-            return BadRequest(new { message = "Choose an existing Business Contacts listing." });
+        var listing = await (
+            from contact in db.Contacts.AsNoTracking()
+            join category in db.ContactCategories.AsNoTracking() on contact.Category equals category.Code
+            where contact.Id == request.ContactId && category.AllowPromotions
+            select new { Contact = contact, Category = category.Code }
+        ).SingleOrDefaultAsync(ct);
+        if (listing is null || !PromotionRules.CanEnable(listing.Category))
+            return BadRequest(new { message = "Choose a listing in a category that allows promotions." });
 
-        string[] placements = request.Package switch
-        {
-            PromotionPackage.Home => [PromotionRules.Home],
-            PromotionPackage.Featured => [PromotionRules.Featured],
-            _ => [PromotionRules.Home, PromotionRules.Featured]
-        };
-        if (await db.PromotionSlots.AnyAsync(x => placements.Contains(x.Placement)
-            && x.Day >= request.StartsOn && x.Day <= request.EndsOn, ct))
-            return SlotConflict();
+        var home = request.Package != PromotionPackage.Featured;
+        var featured = request.Package != PromotionPackage.Home;
+        if (request.SharedHome && !home)
+            return BadRequest(new { message = "Shared Home needs a Home Sponsor or Both package." });
 
-        var booking = new Promotion
-        {
-            ContactId = contact.Id, BusinessName = contact.Name, Package = request.Package,
-            StartsOn = request.StartsOn, EndsOn = request.EndsOn, AmountBilled = request.AmountBilled
-        };
+        var featureKey = PromotionRules.FeaturedFor(listing.Category);
+        var placements = new List<(string Key, int Count)>();
+        if (home) placements.Add((PromotionRules.Home, request.SharedHome ? 1 : PromotionRules.Capacity));
+        if (featured) placements.Add((featureKey, 1));
+        var keys = placements.Select(x => x.Key).ToArray();
+        var existingId = existing?.Id ?? 0;
+        var booked = await db.PromotionSlots.AsNoTracking().Where(x => keys.Contains(x.Placement)
+                && x.PromotionId != existingId && x.Day >= request.StartsOn && x.Day <= request.EndsOn)
+            .Select(x => new { x.Placement, x.Day, x.Lane, x.Promotion.ContactId }).ToListAsync(ct);
+        if (booked.Any(x => x.ContactId == request.ContactId))
+            return Conflict(new { message = "This listing already has one of these placements on the selected dates." });
+
+        var requested = new HashSet<(string Placement, DateOnly Day, int Lane)>();
         for (var day = request.StartsOn.DayNumber; day <= request.EndsOn.DayNumber; day++)
-            foreach (var placement in placements)
-                booking.Slots.Add(new PromotionSlot { Placement = placement, Day = DateOnly.FromDayNumber(day) });
-        db.Promotions.Add(booking);
+        {
+            var date = DateOnly.FromDayNumber(day);
+            foreach (var (placement, count) in placements)
+            {
+                var lanes = Enumerable.Range(1, PromotionRules.Capacity)
+                    .Where(lane => !booked.Any(x => x.Placement == placement && x.Day == date && x.Lane == lane))
+                    .Take(count).ToList();
+                if (lanes.Count != count) return SlotConflict();
+                foreach (var lane in lanes)
+                    requested.Add((placement, date, lane));
+            }
+        }
+        // Resolve the whole request before touching the tracked booking. EF saves
+        // the booking, the removed slots, and the new slots in one transaction.
+        var booking = existing ?? new Promotion { BusinessName = listing.Contact.Name };
+        booking.ContactId = listing.Contact.Id;
+        booking.BusinessName = listing.Contact.Name;
+        booking.Package = request.Package;
+        booking.StartsOn = request.StartsOn;
+        booking.EndsOn = request.EndsOn;
+        booking.AmountBilled = request.AmountBilled;
+        booking.SharedHome = request.SharedHome;
+        booking.Version = Guid.NewGuid();
+        foreach (var slot in booking.Slots.ToList())
+            if (!requested.Remove((slot.Placement, slot.Day, slot.Lane)))
+                db.PromotionSlots.Remove(slot);
+        foreach (var slot in requested)
+            booking.Slots.Add(new PromotionSlot { Placement = slot.Placement, Day = slot.Day, Lane = slot.Lane });
+        if (existing is null) db.Promotions.Add(booking);
         try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Changed(); }
         catch (DbUpdateException ex) when (IsSqlConflict(ex)) { return SlotConflict(); }
-        return StatusCode(StatusCodes.Status201Created, Describe(booking));
+        return existing is null ? StatusCode(StatusCodes.Status201Created, Describe(booking)) : Ok(Describe(booking));
     }
 
     [HttpPost("{id:int}/payments")]
@@ -153,26 +244,27 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
     }
 
     [HttpPost("{id:int}/cancel")]
-    public async Task<ActionResult<PromotionDto>> Cancel(int id, CancellationToken ct)
+    public async Task<ActionResult<PromotionDto>> Cancel(int id, CancellationToken ct, [FromQuery] bool paymentAcknowledged = false)
     {
         var booking = await db.Promotions.Include(x => x.Slots).Include(x => x.Payments)
             .SingleOrDefaultAsync(x => x.Id == id, ct);
         if (booking is null) return NotFound();
         if (booking.Cancelled) return Ok(Describe(booking));
-        if (booking.AmountReceived != 0)
-            return Conflict(new { message = "Paid bookings cannot be cancelled in V1. Pause the placement instead." });
+        if (booking.AmountReceived > 0 && !paymentAcknowledged)
+            return Conflict(new { message = "A payment is recorded. Refresh and confirm that cancelling does not issue a refund." });
         booking.Cancelled = true;
         booking.Version = Guid.NewGuid();
         db.PromotionSlots.RemoveRange(booking.Slots);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Changed(); }
+        catch (DbUpdateException ex) when (IsSqlConflict(ex)) { return Changed(); }
         return Ok(Describe(booking));
     }
 
     private static bool IsSqlConflict(DbUpdateException error) =>
         error.InnerException is SqlException { Number: 2601 or 2627 or 1205 };
     private ConflictObjectResult SlotConflict() =>
-        Conflict(new { message = "One of these placements is already booked for those dates. No placement was reserved." });
+        Conflict(new { message = "One of these placements is full for the selected dates. No placement was reserved." });
     private ConflictObjectResult Changed() =>
         Conflict(new { message = "The booking changed. Refresh it before trying again." });
 
@@ -185,8 +277,9 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         return new(x.Id, x.ContactId, x.BusinessName, x.Package.ToString(),
             x.StartsOn, x.EndsOn, x.AmountBilled, x.AmountReceived,
             x.Cancelled ? 0 : x.AmountBilled - x.AmountReceived,
-            x.Cancelled ? "Void" : paid ? "Paid" : x.AmountReceived == 0 ? "Unpaid" : "Part-paid", status,
+            x.Cancelled ? (x.AmountReceived > 0 ? "Payment recorded" : "Void")
+                : paid ? "Paid" : x.AmountReceived == 0 ? "Unpaid" : "Part-paid", status,
             x.Payments.OrderBy(p => p.PaidOn).ThenBy(p => p.Id)
-                .Select(p => new PromotionPaymentDto(p.Id, p.PaidOn, p.Amount, p.Method, p.Reference)).ToList());
+                .Select(p => new PromotionPaymentDto(p.Id, p.PaidOn, p.Amount, p.Method, p.Reference)).ToList(), x.SharedHome);
     }
 }

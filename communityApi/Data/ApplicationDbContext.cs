@@ -71,8 +71,8 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<PromotionSlot>(entity =>
         {
             // The database arbitrates overlapping bookings, including concurrent requests.
-            entity.HasKey(x => new { x.Placement, x.Day });
-            entity.Property(x => x.Placement).HasMaxLength(24);
+            entity.HasKey(x => new { x.Placement, x.Day, x.Lane });
+            entity.Property(x => x.Placement).HasMaxLength(64);
             entity.HasOne(x => x.Promotion).WithMany(x => x.Slots)
                 .HasForeignKey(x => x.PromotionId);
         });
@@ -240,6 +240,7 @@ public class ApplicationDbContext : DbContext
             entity.Property(x => x.Description).HasMaxLength(200);
             entity.Property(x => x.PhoneNumber).HasMaxLength(30);
             entity.Property(x => x.SecondaryNumber).HasMaxLength(30);
+            entity.Property(x => x.WhatsAppNumber).HasMaxLength(16);
         });
 
         modelBuilder.Entity<Hospital>(entity =>

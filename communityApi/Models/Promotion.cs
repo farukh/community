@@ -9,6 +9,7 @@ public sealed class Promotion
     // Keep billing history even if the directory listing is renamed or removed.
     public required string BusinessName { get; set; }
     public PromotionPackage Package { get; set; }
+    public bool SharedHome { get; set; }
     public DateOnly StartsOn { get; set; }
     public DateOnly EndsOn { get; set; }
     public decimal AmountBilled { get; set; }
@@ -23,6 +24,7 @@ public sealed class Promotion
 public sealed class PromotionSlot
 {
     public required string Placement { get; set; }
+    public int Lane { get; set; }
     public DateOnly Day { get; set; }
     public int PromotionId { get; set; }
     public Promotion Promotion { get; set; } = null!;

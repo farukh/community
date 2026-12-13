@@ -86,6 +86,10 @@ namespace communityApi.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
 
+                    b.Property<string>("WhatsAppNumber")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.HasKey("Id");
 
                     b.ToTable("Contacts", (string)null);
@@ -96,6 +100,9 @@ namespace communityApi.Migrations
                     b.Property<string>("Code")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool>("AllowPromotions")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -653,6 +660,9 @@ namespace communityApi.Migrations
                     b.Property<bool>("Paused")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("SharedHome")
+                        .HasColumnType("bit");
+
                     b.Property<DateOnly>("StartsOn")
                         .HasColumnType("date");
 
@@ -699,16 +709,19 @@ namespace communityApi.Migrations
             modelBuilder.Entity("Community.Api.Models.PromotionSlot", b =>
                 {
                     b.Property<string>("Placement")
-                        .HasMaxLength(24)
-                        .HasColumnType("nvarchar(24)");
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<DateOnly>("Day")
                         .HasColumnType("date");
 
+                    b.Property<int>("Lane")
+                        .HasColumnType("int");
+
                     b.Property<int>("PromotionId")
                         .HasColumnType("int");
 
-                    b.HasKey("Placement", "Day");
+                    b.HasKey("Placement", "Day", "Lane");
 
                     b.HasIndex("PromotionId");
 

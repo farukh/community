@@ -8,7 +8,14 @@ import '../../../data/repositories/promotions_repository.dart';
 import '../admin_common.dart';
 
 class AdminPromotionsScreen extends StatefulWidget {
-  const AdminPromotionsScreen({super.key});
+  const AdminPromotionsScreen({
+    super.key,
+    this.repository,
+    this.contactsRepository,
+  });
+
+  final PromotionsRepository? repository;
+  final ContactsRepository? contactsRepository;
 
   @override
   State<AdminPromotionsScreen> createState() => _AdminPromotionsScreenState();
@@ -41,15 +48,154 @@ const _packageNames = {
   'Both': 'Both',
 };
 
+const _bookingStatuses = [
+  'All statuses',
+  'Active',
+  'Scheduled',
+  'Awaiting payment',
+  'Paused',
+  'Expired',
+  'Cancelled',
+];
+
+enum _BookingSort {
+  latestStart('Latest start', 'startsOn', true),
+  earliestStart('Earliest start', 'startsOn', false),
+  earliestEnd('Earliest end', 'endsOn', false),
+  latestEnd('Latest end', 'endsOn', true);
+
+  const _BookingSort(this.label, this.dateKey, this.descending);
+  final String label;
+  final String dateKey;
+  final bool descending;
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final (background, foreground) = switch (label) {
+      'Active' || 'Paid' => (const Color(0xFFD9F5E5), const Color(0xFF165A36)),
+      'Cancelled' => (const Color(0xFFFDE3E3), const Color(0xFF912525)),
+      'Awaiting payment' ||
+      'Part-paid' ||
+      'Unpaid' => (const Color(0xFFFFEBC7), const Color(0xFF75450A)),
+      'Scheduled' => (const Color(0xFFDDEEFF), const Color(0xFF184D80)),
+      'Paused' => (const Color(0xFFECE4FA), const Color(0xFF573582)),
+      _ => (const Color(0xFFEEEEF2), const Color(0xFF46464F)),
+    };
+    return DecoratedBox(
+      key: ValueKey('promotion-badge-$label'),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: foreground,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
-  final _repo = PromotionsRepository();
+  late final _repo = widget.repository ?? PromotionsRepository();
   final _contactApi = ApiClient();
   late Future<List<Map<String, dynamic>>> _bookings = _repo.bookings();
   bool _busy = false;
 
+  String _status = _bookingStatuses.first;
+  _BookingSort _sort = _BookingSort.latestStart;
+
+  List<Map<String, dynamic>> _visible(List<Map<String, dynamic>> rows) {
+    final filtered = rows
+        .where(
+          (row) =>
+              _status == _bookingStatuses.first || row['status'] == _status,
+        )
+        .toList();
+    filtered.sort((left, right) {
+      // The API returns date-only ISO strings (YYYY-MM-DD).
+      final byDate = (left[_sort.dateKey] as String).compareTo(
+        right[_sort.dateKey] as String,
+      );
+      if (byDate == 0) return (right['id'] as int).compareTo(left['id'] as int);
+      return _sort.descending ? -byDate : byDate;
+    });
+    return filtered;
+  }
+
+  Widget _listControls() => LayoutBuilder(
+    builder: (context, constraints) {
+      final narrow = constraints.maxWidth < 340;
+      final width = narrow
+          ? constraints.maxWidth
+          : (constraints.maxWidth - 12) / 2;
+      return Wrap(
+        spacing: 12,
+        runSpacing: 10,
+        children: [
+          SizedBox(
+            width: width,
+            child: DropdownButtonFormField<String>(
+              key: const ValueKey('promotion-status-filter'),
+              initialValue: _status,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Filter by status',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final status in _bookingStatuses)
+                  DropdownMenuItem(
+                    value: status,
+                    child: Text(status, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => _status = value);
+              },
+            ),
+          ),
+          SizedBox(
+            width: width,
+            child: DropdownButtonFormField<_BookingSort>(
+              key: const ValueKey('promotion-date-sort'),
+              initialValue: _sort,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Sort by date',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final sort in _BookingSort.values)
+                  DropdownMenuItem(
+                    value: sort,
+                    child: Text(sort.label, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => _sort = value);
+              },
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
   @override
   void dispose() {
-    _repo.dispose();
+    if (widget.repository == null) _repo.dispose();
     _contactApi.dispose();
     super.dispose();
   }
@@ -67,30 +213,133 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
     }
   }
 
-  Future<void> _newBooking() async {
+  Future<void> _newBooking([Map<String, dynamic>? existing]) async {
     setState(() => _busy = true);
     try {
-      final contacts = await ContactsRepository(client: _contactApi)
-          .fetchContacts(category: promotionBusinessCategory);
+      final categories = await _repo.categories();
+      final enabled = {
+        for (final row in categories)
+          if (row['allowed'] == true)
+            row['code'] as String: row['name'] as String,
+      };
+      final contacts =
+          (await (widget.contactsRepository ??
+                      ContactsRepository(client: _contactApi))
+                  .fetchContacts())
+              .where((contact) => enabled.containsKey(contact.category))
+              .toList();
       if (!mounted) return;
       if (contacts.isEmpty) {
         showAdminSuccess(
           context,
-          'Add a Business Contacts listing before booking a promotion.',
+          'Enable a promotion category and add a listing to it first.',
         );
         return;
       }
       final choices = {
-        for (final contact in contacts) contact.id: contact.name,
+        for (final contact in contacts)
+          contact.id: '${contact.name} · ${enabled[contact.category]}',
       };
       final saved = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => _PromotionForm(contacts: choices, save: _repo.create),
+        builder: (_) => _PromotionForm(
+          contacts: choices,
+          existing: existing,
+          save: existing == null
+              ? _repo.create
+              : (data) => _repo.edit(existing['id'] as int, data),
+        ),
       );
       if (saved == true && mounted) await _reload();
     } catch (error) {
       if (mounted) handleAdminError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _manageCategories() async {
+    setState(() => _busy = true);
+    try {
+      final categories = await _repo.categories();
+      if (!mounted) return;
+      String? saving;
+      String? error;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => StatefulBuilder(
+          builder: (ctx, update) => PopScope(
+            canPop: saving == null,
+            child: AlertDialog(
+              title: const Text('Promotion categories'),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Turning a category off hides its promotions without cancelling bookings or payments.',
+                      ),
+                      if (error != null)
+                        Text(
+                          error!,
+                          style: TextStyle(
+                            color: Theme.of(ctx).colorScheme.error,
+                          ),
+                        ),
+                      for (final row in categories)
+                        SwitchListTile(
+                          title: Text(row['name'] as String),
+                          subtitle: row['canEnable'] == true
+                              ? null
+                              : const Text('Essential service'),
+                          value: row['allowed'] == true,
+                          onChanged: saving != null || row['canEnable'] != true
+                              ? null
+                              : (enabled) async {
+                                  update(() {
+                                    saving = row['code'] as String;
+                                    error = null;
+                                  });
+                                  try {
+                                    await _repo.setCategory(
+                                      row['code'] as String,
+                                      enabled,
+                                    );
+                                    if (ctx.mounted)
+                                      update(() => row['allowed'] = enabled);
+                                  } catch (e) {
+                                    if (ctx.mounted)
+                                      update(
+                                        () => error = e is ApiException
+                                            ? e.message
+                                            : 'Could not update the category.',
+                                      );
+                                  } finally {
+                                    if (ctx.mounted)
+                                      update(() => saving = null);
+                                  }
+                                },
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving != null ? null : () => Navigator.pop(ctx),
+                  child: const Text('Done'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) handleAdminError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -117,13 +366,20 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
       await _payment(row);
       return;
     }
+    if (action == 'edit') {
+      await _newBooking(row);
+      return;
+    }
+    final hasPayment = (row['amountReceived'] as num) > 0;
     if (action == 'cancel') {
       final approved = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Cancel booking?'),
-          content: const Text(
-            'This releases the reserved placements. The booking stays in history.',
+          content: Text(
+            hasPayment
+                ? 'This frees the dates and stops the promotion. The booking and ${_pkr(row['amountReceived'])} received stay in history. No refund is issued by this action.'
+                : 'This frees the dates. The cancelled booking stays in history.',
           ),
           actions: [
             TextButton(
@@ -143,7 +399,7 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
     try {
       final id = row['id'] as int;
       if (action == 'cancel') {
-        await _repo.cancel(id);
+        await _repo.cancel(id, paymentAcknowledged: hasPayment);
       } else {
         await _repo.setPaused(id, action == 'pause');
       }
@@ -161,63 +417,100 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
     appBar: AppBar(title: const Text('Promotions')),
     body: FutureBuilder<List<Map<String, dynamic>>>(
       future: _bookings,
-      builder: (context, snapshot) => RefreshIndicator(
-        onRefresh: _reload,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 840),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
-              children: [
-                const AdminHeaderCard(
-                  icon: Icons.campaign_outlined,
-                  title: 'Local promotions',
-                  subtitle: 'Book placements, record payments and see outstanding balances.',
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : _newBooking,
-                    icon: const Icon(Icons.add),
-                    label: const Text('New booking'),
+      builder: (context, snapshot) {
+        final visible = _visible(snapshot.data ?? const []);
+        return RefreshIndicator(
+          onRefresh: _reload,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 840),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                children: [
+                  const AdminHeaderCard(
+                    icon: Icons.campaign_outlined,
+                    title: 'Local promotions',
+                    subtitle: 'Book placements, record payments and see outstanding balances.',
                   ),
-                ),
-                const SizedBox(height: 12),
-                if (snapshot.connectionState != ConnectionState.done)
-                  const LinearProgressIndicator()
-                else if (snapshot.hasError)
-                  ListTile(
-                    title: Text(snapshot.error.toString()),
-                    trailing: TextButton(
-                      onPressed: _reload,
-                      child: const Text('Retry'),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.icon(
+                      onPressed: _busy ? null : _newBooking,
+                      icon: const Icon(Icons.add),
+                      label: const Text('New booking'),
                     ),
-                  )
-                else if (snapshot.data!.isEmpty)
-                  const ListTile(title: Text('No promotion bookings yet.'))
-                else
-                  for (final row in snapshot.data!) _bookingCard(row),
-              ],
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _busy ? null : _manageCategories,
+                      icon: const Icon(Icons.category_outlined),
+                      label: const Text('Promotion categories'),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (snapshot.connectionState != ConnectionState.done)
+                    const LinearProgressIndicator()
+                  else if (snapshot.hasError)
+                    ListTile(
+                      title: Text(snapshot.error.toString()),
+                      trailing: TextButton(
+                        onPressed: _reload,
+                        child: const Text('Retry'),
+                      ),
+                    )
+                  else if (snapshot.data!.isEmpty)
+                    const ListTile(title: Text('No promotion bookings yet.'))
+                  else ...[
+                    _listControls(),
+                    const SizedBox(height: 12),
+                    if (visible.isEmpty)
+                      const ListTile(
+                        title: Text('No bookings match this status.'),
+                      )
+                    else
+                      for (final row in visible) _bookingCard(row),
+                  ],
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     ),
   );
 
   Widget _bookingCard(Map<String, dynamic> row) {
     final status = row['status'] as String;
+    final homeMode = row['package'] == 'Featured'
+        ? ''
+        : (row['sharedHome'] == true ? ' (Shared Home)' : ' (Exclusive Home)');
     final cancelled = status == 'Cancelled';
     final current = !cancelled && status != 'Expired';
     final received = row['amountReceived'] as num;
     final balance = row['balanceDue'] as num;
     return Card(
+      key: ValueKey(row['id']),
       child: ExpansionTile(
         title: Text('#${row['id']} · ${row['businessName']}'),
-        subtitle: Text(
-          '${_packageNames[row['package']]} · $status · ${row['paymentStatus']}\n'
-          '${row['startsOn']} to ${row['endsOn']} (PKT)',
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${_packageNames[row['package']]}$homeMode'),
+            Text('${row['startsOn']} to ${row['endsOn']} (PKT)'),
+            const SizedBox(height: 5),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                _StatusBadge(status),
+                if (row['paymentStatus'] is String &&
+                    row['paymentStatus'] != 'Void')
+                  _StatusBadge(row['paymentStatus'] as String),
+              ],
+            ),
+          ],
         ),
         children: [
           ListTile(
@@ -225,7 +518,11 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
               'Billed: ${_pkr(row['amountBilled'])} · Received: ${_pkr(received)}',
             ),
             subtitle: Text(
-              cancelled ? 'Booking cancelled' : 'Balance: ${_pkr(balance)}',
+              cancelled
+                  ? (received > 0
+                        ? 'Booking cancelled. Payments remain recorded.'
+                        : 'Booking cancelled')
+                  : 'Balance: ${_pkr(balance)}',
             ),
           ),
           for (final item in row['payments'] as List)
@@ -259,7 +556,12 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
                           ),
                     child: Text(status == 'Paused' ? 'Resume' : 'Pause'),
                   ),
-                if (!cancelled && received == 0)
+                if (current && received == 0)
+                  TextButton(
+                    onPressed: _busy ? null : () => _change(row, 'edit'),
+                    child: const Text('Edit booking'),
+                  ),
+                if (!cancelled)
                   TextButton(
                     onPressed: _busy ? null : () => _change(row, 'cancel'),
                     child: const Text('Cancel booking'),
@@ -274,10 +576,16 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
 }
 
 class _PromotionForm extends StatefulWidget {
-  const _PromotionForm({this.contacts, this.booking, required this.save});
+  const _PromotionForm({
+    this.contacts,
+    this.booking,
+    this.existing,
+    required this.save,
+  });
 
   final Map<int, String>? contacts;
   final Map<String, dynamic>? booking;
+  final Map<String, dynamic>? existing;
   final Future<void> Function(Map<String, Object>) save;
 
   @override
@@ -290,12 +598,32 @@ class _PromotionFormState extends State<_PromotionForm> {
   late final _id = _paymentId();
   int? _contact;
   int _package = 1;
+  bool _sharedHome = false;
   String _method = 'transfer';
   DateTime _start = _today();
   late DateTime _end = DateTime(_start.year, _start.month, _start.day + 29);
   String? _error;
   bool _saving = false;
   bool get _payment => widget.booking != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final row = widget.existing;
+    if (row == null) return;
+    final contact = row['contactId'] as int;
+    _contact = widget.contacts!.containsKey(contact) ? contact : null;
+    _package = switch (row['package']) {
+      'Home' => 2,
+      'Both' => 3,
+      _ => 1,
+    };
+    _sharedHome = row['sharedHome'] == true;
+    final originalStart = DateTime.parse(row['startsOn'] as String);
+    _start = originalStart.isBefore(_today()) ? _today() : originalStart;
+    _end = DateTime.parse(row['endsOn'] as String);
+    _money.text = (row['amountBilled'] as num).toStringAsFixed(2);
+  }
 
   @override
   void dispose() {
@@ -366,6 +694,7 @@ class _PromotionFormState extends State<_PromotionForm> {
             : {
                 'contactId': _contact!,
                 'package': _package,
+                'sharedHome': _package != 1 && _sharedHome,
                 'startsOn': _date(_start),
                 'endsOn': _date(_end),
                 'amountBilled': amount,
@@ -385,7 +714,13 @@ class _PromotionFormState extends State<_PromotionForm> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: AlertDialog(
-      title: Text(_payment ? 'Record payment' : 'New promotion booking'),
+      title: Text(
+        _payment
+            ? 'Record payment'
+            : widget.existing != null
+            ? 'Edit promotion booking'
+            : 'New promotion booking',
+      ),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -426,6 +761,7 @@ class _PromotionFormState extends State<_PromotionForm> {
               ] else ...[
                 DropdownButtonFormField<int>(
                   isExpanded: true,
+                  initialValue: _contact,
                   decoration: const InputDecoration(
                     labelText: 'Business listing',
                   ),
@@ -457,6 +793,23 @@ class _PromotionFormState extends State<_PromotionForm> {
                       ? null
                       : (value) => setState(() => _package = value!),
                 ),
+                if (_package != 1)
+                  DropdownButtonFormField<bool>(
+                    initialValue: _sharedHome,
+                    decoration: const InputDecoration(
+                      labelText: 'Home placement',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: false,
+                        child: Text('Exclusive Home'),
+                      ),
+                      DropdownMenuItem(value: true, child: Text('Shared Home')),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (value) => setState(() => _sharedHome = value!),
+                  ),
                 const SizedBox(height: 8),
                 const Text(
                   'The slot is reserved now. It appears after full payment, during the booked dates.',

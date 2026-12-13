@@ -343,6 +343,7 @@ class _ContactFormState extends State<_ContactForm> {
   late final TextEditingController _name;
   late final TextEditingController _description;
   late final TextEditingController _phone;
+  late final TextEditingController _whatsApp;
   late final TextEditingController _secondary;
   late final TextEditingController _sortOrder;
   String? _category;
@@ -357,6 +358,7 @@ class _ContactFormState extends State<_ContactForm> {
     _name = TextEditingController(text: c?.name ?? '');
     _description = TextEditingController(text: c?.description ?? '');
     _phone = TextEditingController(text: c?.phoneNumber ?? '');
+    _whatsApp = TextEditingController(text: c?.whatsAppNumber ?? '');
     _secondary = TextEditingController(text: c?.secondaryNumber ?? '');
     _sortOrder = TextEditingController(text: '${c?.sortOrder ?? 1}');
     final preferred = c?.category ?? widget.initialCategory;
@@ -372,6 +374,7 @@ class _ContactFormState extends State<_ContactForm> {
     _name.dispose();
     _description.dispose();
     _phone.dispose();
+    _whatsApp.dispose();
     _secondary.dispose();
     _sortOrder.dispose();
     super.dispose();
@@ -398,6 +401,7 @@ class _ContactFormState extends State<_ContactForm> {
       name: _name.text.trim(),
       description: _optional(_description),
       phoneNumber: _optional(_phone),
+      whatsAppNumber: _optional(_whatsApp),
       secondaryNumber: _optional(_secondary),
       sortOrder: int.parse(_sortOrder.text.trim()),
     );
@@ -476,6 +480,24 @@ class _ContactFormState extends State<_ContactForm> {
               keyboardType: TextInputType.phone,
               decoration: _decoration('Second number (optional)'),
               validator: _validatePhone,
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _whatsApp,
+              enabled: !_saving,
+              keyboardType: TextInputType.phone,
+              maxLength: 16,
+              decoration: _decoration(
+                'WhatsApp (optional)',
+                hint: '+923001234567',
+              ),
+              validator: (value) {
+                final number = value?.trim() ?? '';
+                return number.isEmpty ||
+                        RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(number)
+                    ? null
+                    : 'Use the international format: +923001234567.';
+              },
             ),
             const SizedBox(height: 16),
             TextFormField(
