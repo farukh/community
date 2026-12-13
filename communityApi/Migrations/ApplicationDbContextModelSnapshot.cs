@@ -53,33 +53,6 @@ namespace communityApi.Migrations
                     b.ToTable("Admins");
                 });
 
-            modelBuilder.Entity("Community.Api.Models.ContactCategory", b =>
-                {
-                    b.Property<string>("Code")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<string>("NormalizedName")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<int>("SortOrder")
-                        .HasColumnType("int");
-
-                    b.HasKey("Code");
-
-                    b.HasIndex("NormalizedName")
-                        .IsUnique();
-
-                    b.ToTable("ContactCategories", (string)null);
-                });
-
             modelBuilder.Entity("Community.Api.Models.Contact", b =>
                 {
                     b.Property<int>("Id")
@@ -116,6 +89,33 @@ namespace communityApi.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Contacts", (string)null);
+                });
+
+            modelBuilder.Entity("Community.Api.Models.ContactCategory", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Code");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("ContactCategories", (string)null);
                 });
 
             modelBuilder.Entity("Community.Api.Models.GymSession", b =>
@@ -617,6 +617,104 @@ namespace communityApi.Migrations
                     b.ToTable("PrayerTimes", (string)null);
                 });
 
+            modelBuilder.Entity("Community.Api.Models.Promotion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AmountBilled")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<decimal>("AmountReceived")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<string>("BusinessName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("Cancelled")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("ContactId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("EndsOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Package")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Paused")
+                        .HasColumnType("bit");
+
+                    b.Property<DateOnly>("StartsOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Promotions");
+                });
+
+            modelBuilder.Entity("Community.Api.Models.PromotionPayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateOnly>("PaidOn")
+                        .HasColumnType("date");
+
+                    b.Property<int>("PromotionId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PromotionId");
+
+                    b.ToTable("PromotionPayments");
+                });
+
+            modelBuilder.Entity("Community.Api.Models.PromotionSlot", b =>
+                {
+                    b.Property<string>("Placement")
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("PromotionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Placement", "Day");
+
+                    b.HasIndex("PromotionId");
+
+                    b.ToTable("PromotionSlots");
+                });
+
             modelBuilder.Entity("Community.Api.Models.ShuttleDeparture", b =>
                 {
                     b.Property<int>("Id")
@@ -857,6 +955,26 @@ namespace communityApi.Migrations
                     b.Navigation("Campaign");
                 });
 
+            modelBuilder.Entity("Community.Api.Models.PromotionPayment", b =>
+                {
+                    b.HasOne("Community.Api.Models.Promotion", null)
+                        .WithMany("Payments")
+                        .HasForeignKey("PromotionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Community.Api.Models.PromotionSlot", b =>
+                {
+                    b.HasOne("Community.Api.Models.Promotion", "Promotion")
+                        .WithMany("Slots")
+                        .HasForeignKey("PromotionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Promotion");
+                });
+
             modelBuilder.Entity("Community.Api.Models.ShuttleDeparture", b =>
                 {
                     b.HasOne("Community.Api.Models.ShuttleRoute", "Route")
@@ -927,6 +1045,13 @@ namespace communityApi.Migrations
                     b.Navigation("DeviceNotifications");
 
                     b.Navigation("Executions");
+                });
+
+            modelBuilder.Entity("Community.Api.Models.Promotion", b =>
+                {
+                    b.Navigation("Payments");
+
+                    b.Navigation("Slots");
                 });
 
             modelBuilder.Entity("Community.Api.Models.ShuttleRoute", b =>

@@ -3,6 +3,7 @@ import 'package:community/data/models/hospital_model.dart';
 import 'package:community/data/repositories/contacts_repository.dart';
 import 'package:community/data/repositories/hospitals_repository.dart';
 import 'package:community/features/contacts/contacts_screen.dart';
+import 'package:community/data/repositories/promotions_repository.dart';
 import 'package:community/features/dashboard/screens/admin_contacts_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,7 +52,51 @@ class _Hospitals extends HospitalsRepository {
   Future<List<Hospital>> fetchHospitals() async => [];
 }
 
+class _Promotions extends PromotionsRepository {
+  @override
+  Future<PromotionPlacement> active() async =>
+      const PromotionPlacement(featuredContactId: 20);
+}
+
 void main() {
+  testWidgets('only business directory placement is marked and ranked first', (
+    tester,
+  ) async {
+    final contacts = _Contacts();
+    contacts.contacts.addAll(const [
+      CommunityContact(
+        id: 21,
+        category: 'BusinessContacts',
+        name: 'Ordinary shop',
+      ),
+      CommunityContact(
+        id: 20,
+        category: 'BusinessContacts',
+        name: 'Sponsor shop',
+      ),
+    ]);
+    final promotions = _Promotions();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ContactsScreen(
+          contactsRepository: contacts,
+          hospitalsRepository: _Hospitals(),
+          promotionsRepository: promotions,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Sponsored'), findsOneWidget);
+    expect(find.text('Sponsor shop'), findsOneWidget);
+    expect(find.text('Security Desk'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Sponsor shop')).dy,
+      lessThan(tester.getTopLeft(find.text('Ordinary shop')).dy),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    promotions.dispose();
+  });
+
   testWidgets(
     'admin adds a category and contact; residents see both old and new entries',
     (tester) async {
@@ -99,6 +144,7 @@ void main() {
           home: ContactsScreen(
             contactsRepository: repository,
             hospitalsRepository: _Hospitals(),
+            promotionsRepository: _Promotions(),
           ),
         ),
       );

@@ -8,6 +8,7 @@ import '../../data/models/contact_model.dart';
 import '../../data/models/hospital_model.dart';
 import '../../data/repositories/contacts_repository.dart';
 import '../../data/repositories/hospitals_repository.dart';
+import '../../data/repositories/promotions_repository.dart';
 import '../../shared/widgets/async_state_views.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 
@@ -16,12 +17,14 @@ class ContactsScreen extends StatefulWidget {
 
   final ContactsRepository? contactsRepository;
   final HospitalsRepository? hospitalsRepository;
+  final PromotionsRepository? promotionsRepository;
 
   const ContactsScreen({
     super.key,
     this.showBackButton = true,
     this.contactsRepository,
     this.hospitalsRepository,
+    this.promotionsRepository,
   });
 
   @override
@@ -36,6 +39,32 @@ class _ContactsScreenState extends State<ContactsScreen> {
 
   List<ContactCategoryInfo> _categories = const [];
   bool _categoryLoadFailed = false;
+  int? _featuredContactId;
+  int _loadGeneration = 0;
+  late final PromotionsRepository _promotions =
+      widget.promotionsRepository ?? PromotionsRepository();
+
+  @override
+  void dispose() {
+    if (widget.promotionsRepository == null) _promotions.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadPromotion(int generation) async {
+    final placement = await _promotions.active();
+    if (!mounted || generation != _loadGeneration) return;
+    setState(() => _featuredContactId = placement.featuredContactId);
+  }
+
+  List<CommunityContact> _directoryContacts(String category) {
+    final contacts = _inCategory(category);
+    if (category != promotionBusinessCategory || _featuredContactId == null) {
+      return contacts;
+    }
+    final index = contacts.indexWhere((x) => x.id == _featuredContactId);
+    if (index > 0) contacts.insert(0, contacts.removeAt(index));
+    return contacts;
+  }
 
   List<CommunityContact> _contacts = const [];
   List<Hospital> _hospitals = const [];
@@ -49,7 +78,10 @@ class _ContactsScreenState extends State<ContactsScreen> {
   }
 
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
+    _loadPromotion(generation);
     setState(() {
+      _featuredContactId = null;
       _loading = true;
       _error = null;
     });
@@ -59,7 +91,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
         _hospitalsRepository.fetchHospitals(),
         _fetchCategories(),
       ]);
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _contacts = results[0] as List<CommunityContact>;
         _hospitals = results[1] as List<Hospital>;
@@ -69,7 +101,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _loading = false;
         _error = e.message;
@@ -197,7 +229,10 @@ class _ContactsScreenState extends State<ContactsScreen> {
         if (_inCategory(category.code).isNotEmpty)
           _DirectorySection(
             title: category.name,
-            contacts: _inCategory(category.code),
+            contacts: _directoryContacts(category.code),
+            featuredContactId: category.code == promotionBusinessCategory
+                ? _featuredContactId
+                : null,
           ),
     ];
   }
@@ -337,10 +372,12 @@ class _DirectorySection extends StatelessWidget {
   final String title;
   final String? badge;
   final List<CommunityContact> contacts;
+  final int? featuredContactId;
 
   const _DirectorySection({
     required this.title,
     this.badge,
+    this.featuredContactId,
     required this.contacts,
   });
 
@@ -400,7 +437,11 @@ class _DirectorySection extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          for (final contact in contacts) _ServiceRow(contact: contact),
+          for (final contact in contacts)
+            _ServiceRow(
+              contact: contact,
+              sponsored: featuredContactId == contact.id,
+            ),
         ],
       ),
     );
@@ -410,7 +451,8 @@ class _DirectorySection extends StatelessWidget {
 class _ServiceRow extends StatelessWidget {
   final CommunityContact contact;
 
-  const _ServiceRow({required this.contact});
+  const _ServiceRow({required this.contact, this.sponsored = false});
+  final bool sponsored;
 
   @override
   Widget build(BuildContext context) {
@@ -422,7 +464,7 @@ class _ServiceRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: sponsored ? const Color(0xFFFFF9EB) : Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: AppColors.borderCard),
       ),
@@ -439,6 +481,8 @@ class _ServiceRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (sponsored)
+                  const Text('Sponsored', style: TextStyle(fontSize: 11)),
                 Text(
                   contact.name,
                   style: const TextStyle(

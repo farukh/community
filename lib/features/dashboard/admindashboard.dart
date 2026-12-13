@@ -10,6 +10,7 @@ import 'screens/admin_gym_screen.dart';
 import 'screens/admin_hospitals_screen.dart';
 import 'screens/admin_notifications_screen.dart';
 import 'screens/admin_prayer_times_screen.dart';
+import 'screens/admin_promotions_screen.dart';
 import 'screens/admin_shuttle_screen.dart';
 import 'screens/admin_water_schedule_screen.dart';
 import 'screens/admin_water_supply_screen.dart';
@@ -130,6 +131,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
               subtitle: 'Resident directories',
               color: AppColors.brandMagenta,
               onTap: () => _open(const AdminContactsScreen()),
+            ),
+            _DashboardTileData(
+              icon: Icons.campaign_outlined,
+              label: 'Promotions',
+              subtitle: 'Bookings and payments',
+              color: AppColors.primaryPurple,
+              onTap: () => _open(const AdminPromotionsScreen()),
             ),
             _DashboardTileData(
               icon: Icons.local_hospital_outlined,

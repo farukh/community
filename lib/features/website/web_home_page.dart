@@ -5,6 +5,7 @@ import 'package:community/core/constants/app_colors.dart';
 import 'package:community/core/constants/app_strings.dart';
 import 'package:community/core/responsive/layout_breakpoints.dart';
 import 'package:community/features/contacts/contacts_screen.dart';
+import 'package:community/features/promotions/home_sponsor.dart';
 import 'package:community/features/gym/gym_timing_screen.dart';
 import 'package:community/features/namaztiming/prayer_times_screen.dart';
 import 'package:community/features/shuttle/shuttle_service_screen.dart';
@@ -67,10 +68,8 @@ class WebHomePage extends StatelessWidget {
         subtitle: 'Daily prayer schedule for the community',
         icon: FontAwesomeIcons.moon,
         accent: const Color(0xFF4F46E5),
-        onOpen: () => _open(
-          context,
-          const PrayerTimesScreen(showBackButton: true),
-        ),
+        onOpen: () =>
+            _open(context, const PrayerTimesScreen(showBackButton: true)),
       ),
       _ServiceTile(
         title: 'Emergency Contacts',
@@ -93,40 +92,32 @@ class WebHomePage extends StatelessWidget {
         subtitle: 'Notices from community administration',
         icon: FontAwesomeIcons.bullhorn,
         accent: AppColors.noticeGoldText,
-        onOpen: () => _open(
-          context,
-          const OfficialUpdatesScreen(showBackButton: true),
-        ),
+        onOpen: () =>
+            _open(context, const OfficialUpdatesScreen(showBackButton: true)),
       ),
       _ServiceTile(
         title: 'Water Timing Detail',
         subtitle: 'Open the full timing screen in this tab',
         icon: FontAwesomeIcons.clock,
         accent: AppColors.brandMagenta,
-        onOpen: () => _open(
-          context,
-          const WaterTimingScreen(showBackButton: true),
-        ),
+        onOpen: () =>
+            _open(context, const WaterTimingScreen(showBackButton: true)),
       ),
       _ServiceTile(
         title: 'Supply Calendar',
         subtitle: 'Browse published ground-water months',
         icon: FontAwesomeIcons.calendarDays,
         accent: AppColors.waterDarkGreen,
-        onOpen: () => _open(
-          context,
-          const WaterSupplyScreen(showBackButton: true),
-        ),
+        onOpen: () =>
+            _open(context, const WaterSupplyScreen(showBackButton: true)),
       ),
       _ServiceTile(
         title: 'Shuttle Routes',
         subtitle: 'Full shuttle board with live next departure',
         icon: FontAwesomeIcons.route,
         accent: const Color(0xFF0891B2),
-        onOpen: () => _open(
-          context,
-          const ShuttleServiceScreen(showBackButton: true),
-        ),
+        onOpen: () =>
+            _open(context, const ShuttleServiceScreen(showBackButton: true)),
       ),
     ];
 
@@ -139,9 +130,7 @@ class WebHomePage extends StatelessWidget {
       color: AppColors.surfaceLight,
       child: CustomScrollView(
         slivers: [
-          SliverToBoxAdapter(
-            child: _HeroBanner(maxWidth: maxW),
-          ),
+          SliverToBoxAdapter(child: _HeroBanner(maxWidth: maxW)),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(pad, 8, pad, width < 600 ? 28 : 40),
             sliver: SliverToBoxAdapter(
@@ -170,6 +159,7 @@ class WebHomePage extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 24),
+                      const HomeSponsor(),
                       GridView.builder(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
@@ -178,7 +168,9 @@ class WebHomePage extends StatelessWidget {
                           crossAxisCount: crossAxisCount,
                           mainAxisSpacing: width < 600 ? 12 : 16,
                           crossAxisSpacing: width < 600 ? 12 : 16,
-                          mainAxisExtent: width < 640 ? 176 : (width < 1024 ? 196 : 210),
+                          mainAxisExtent: width < 640
+                              ? 176
+                              : (width < 1024 ? 196 : 210),
                         ),
                         itemBuilder: (context, index) {
                           final tile = tiles[index];
@@ -284,7 +276,9 @@ class _ServiceCardState extends State<_ServiceCard> {
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: _hover ? tile.accent.withValues(alpha: 0.45) : AppColors.surfaceMuted,
+            color: _hover
+                ? tile.accent.withValues(alpha: 0.45)
+                : AppColors.surfaceMuted,
           ),
           boxShadow: [
             BoxShadow(
