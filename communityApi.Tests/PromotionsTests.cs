@@ -56,8 +56,10 @@ public class PromotionsTests
 
         await admin.RecordPayment(home.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
         var active = await new PromotionsController(db, new TestClock()).ActiveV11(Ct);
-        Assert.Equal(5, Assert.Single(active.HomeSponsors).ContactId);
-        Assert.Equal("+923001234567", Assert.Single(active.HomeSponsors).WhatsAppNumber);
+        var sponsor = Assert.Single(active.HomeSponsors);
+        Assert.Equal(5, sponsor.ContactId);
+        Assert.Equal("Business Contacts", sponsor.CategoryName);
+        Assert.Equal("+923001234567", sponsor.WhatsAppNumber);
         await admin.SetCategory("BusinessContacts", new(false), Ct);
         Assert.Empty((await new PromotionsController(db, new TestClock()).ActiveV11(Ct)).HomeSponsors);
     }

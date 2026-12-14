@@ -52,7 +52,7 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
             orderby slot.PromotionId
             select new { slot.Placement, Category = category.Code, Business = new PublicPromotionDto(
                 contact.Id, contact.Name, contact.Description, contact.PhoneNumber, contact.SecondaryNumber,
-                contact.WhatsAppNumber) }
+                contact.WhatsAppNumber, category.Name) }
         ).ToListAsync(ct);
         var eligible = visible.Where(x => PromotionRules.CanEnable(x.Category)).ToList();
         return new(

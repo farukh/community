@@ -56,6 +56,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
       final name = business['name'];
       if (name is! String || name.isEmpty) return const SizedBox.shrink();
       final description = business['description'] as String?;
+      final categoryName = (business['categoryName'] as String?)?.trim();
       final phone =
           (business['phoneNumber'] ?? business['secondaryNumber']) as String?;
       return Container(
@@ -92,6 +93,11 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
               ],
             ),
             Text(name, style: Theme.of(context).textTheme.titleMedium),
+            if (categoryName != null && categoryName.isNotEmpty)
+              Text(
+                categoryName,
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
             if (description != null && description.isNotEmpty)
               Text(description),
             if (phone != null && phone.trim().isNotEmpty)
