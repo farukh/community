@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_assets.dart';
+import '../../data/repositories/promotions_repository.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 import '../contacts/contacts_screen.dart';
 import '../promotions/home_sponsor.dart';
@@ -14,7 +15,13 @@ import '../namaztiming/prayer_times_screen.dart';
 class HomeScreen extends StatelessWidget {
   final void Function(int index)? onNavigateToTab;
 
-  const HomeScreen({super.key, this.onNavigateToTab});
+  final PromotionsRepository? promotionsRepository;
+
+  const HomeScreen({
+    super.key,
+    this.onNavigateToTab,
+    this.promotionsRepository,
+  });
 
   void _showComingSoonDialog(BuildContext context, String feature) {
     showDialog(
@@ -83,6 +90,8 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 20),
+
+            HomeSponsor(repository: promotionsRepository),
 
             // Card 1: Water Plant Timing (filtration plant)
             InkWell(
@@ -399,8 +408,6 @@ class HomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
-            const HomeSponsor(),
-
             // Card 3: Emergency
             InkWell(
               onTap: () {
@@ -609,8 +616,9 @@ class HomeScreen extends StatelessWidget {
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) =>
-                              const NotificationInboxScreen(showBackButton: true),
+                          builder: (_) => const NotificationInboxScreen(
+                            showBackButton: true,
+                          ),
                         ),
                       );
                     },

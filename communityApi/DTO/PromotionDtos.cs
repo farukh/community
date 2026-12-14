@@ -17,6 +17,7 @@ public sealed record PromotionDto(int Id, int ContactId, string BusinessName,
     IReadOnlyList<PromotionPaymentDto> Payments, bool SharedHome = false);
 
 public sealed record PublicPromotionDto(int ContactId, string Name, string? Description,
-    string? PhoneNumber, string? SecondaryNumber, string? WhatsAppNumber = null);
+    string? PhoneNumber, string? SecondaryNumber, string? WhatsAppNumber = null,
+    string? CategoryName = null);
 public sealed record PublicPromotionsDto(PublicPromotionDto? Home, int? FeaturedContactId);
 public sealed record ActivePromotionsDto(IReadOnlyList<PublicPromotionDto> HomeSponsors, IReadOnlyList<int> FeaturedContactIds);

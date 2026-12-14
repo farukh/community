@@ -1,6 +1,7 @@
 import 'package:community/core/network/api_client.dart';
 import 'package:community/data/repositories/promotions_repository.dart';
 import 'package:community/features/promotions/home_sponsor.dart';
+import 'package:community/features/home/home_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -29,6 +30,35 @@ void main() {
     expect(find.text('Valley Pharmacy'), findsOneWidget);
     expect(find.text('Sponsored'), findsOneWidget);
     expect(find.text('Call 03000000000'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repository.dispose();
+  });
+
+  testWidgets('mobile Home shows sponsor category before the service cards', (
+    tester,
+  ) async {
+    final repository = PromotionsRepository(
+      api: ApiClient(
+        client: MockClient(
+          (_) async => http.Response(
+            '{"homeSponsors":[{"name":"Valley Services","categoryName":"Plumbers"}]}',
+            200,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: HomeScreen(promotionsRepository: repository)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sponsored'), findsOneWidget);
+    expect(find.text('Plumbers'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Plumbers')).dy,
+      lessThan(tester.getTopLeft(find.text('Water Plant Timing')).dy),
+    );
+
     await tester.pumpWidget(const SizedBox.shrink());
     repository.dispose();
   });
