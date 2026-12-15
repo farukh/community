@@ -46,7 +46,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final open = find.widgetWithText(TextButton, 'Promotion categories');
+      final open = find.text('Promotion categories');
       await tester.ensureVisible(open);
       await tester.tap(open);
       await tester.pumpAndSettle();
