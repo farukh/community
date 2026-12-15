@@ -4,6 +4,10 @@ public sealed class WaterReminderSettings
 {
     public const int SingletonId = 1;
     public const int MaxMessageLength = 180;
+    public const int DefaultNoDefaultBlockMinutes = 600;
+    public const string DefaultNoDefaultBlockMessage = "Water supply kab ani hay? Check in App…";
+    public int NoDefaultBlockMinutes { get; set; } = DefaultNoDefaultBlockMinutes;
+    public string NoDefaultBlockMessage { get; set; } = DefaultNoDefaultBlockMessage;
     public int Id { get; set; } = SingletonId;
     public int DayBeforeMinutes { get; set; } = 1200;
     public string DayBeforeMessage { get; set; } =

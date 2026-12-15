@@ -38,6 +38,12 @@ public sealed class CommunityServicesRequestValidationTests
     [InlineData("""{"dayBeforeMessage":"Tomorrow","supplyDayMinutes":420,"supplyDayMessage":"Today"}""", false)]
     [InlineData("""{"dayBeforeMinutes":1440,"dayBeforeMessage":"Tomorrow","supplyDayMinutes":420,"supplyDayMessage":"Today"}""", false)]
     [InlineData("""{"dayBeforeMinutes":0,"dayBeforeMessage":" ","supplyDayMinutes":1439,"supplyDayMessage":"Today"}""", false)]
+    [InlineData("""{"dayBeforeMinutes":1200,"dayBeforeMessage":"Tomorrow","supplyDayMinutes":420,"supplyDayMessage":"Today","noDefaultBlockMinutes":575,"noDefaultBlockMessage":"Open the schedule"}""", true)]
+    [InlineData("""{"dayBeforeMinutes":1200,"dayBeforeMessage":"Tomorrow","supplyDayMinutes":420,"supplyDayMessage":"Today","noDefaultBlockMinutes":575}""", false)]
+    [InlineData("""{"dayBeforeMinutes":1200,"dayBeforeMessage":"Tomorrow","supplyDayMinutes":420,"supplyDayMessage":"Today","noDefaultBlockMessage":"Open the schedule"}""", false)]
+    [InlineData("""{"dayBeforeMinutes":1200,"dayBeforeMessage":"Tomorrow","supplyDayMinutes":420,"supplyDayMessage":"Today","noDefaultBlockMinutes":575,"noDefaultBlockMessage":" "}""", false)]
+    [InlineData("""{"dayBeforeMinutes":1200,"dayBeforeMessage":"Tomorrow","supplyDayMinutes":420,"supplyDayMessage":"Today","noDefaultBlockMinutes":1440,"noDefaultBlockMessage":"Open the schedule"}""", false)]
+    [InlineData("""{"dayBeforeMinutes":1200,"dayBeforeMessage":"Tomorrow","supplyDayMinutes":420,"supplyDayMessage":"Today","noDefaultBlockMinutes":575,"noDefaultBlockMessage":"Check {BLOCK}"}""", false)]
     public void Mvc_validates_water_reminder_settings(string json, bool expected)
     {
         Assert.Equal(expected, Validate<UpdateWaterReminderSettingsRequest>(json).IsValid);

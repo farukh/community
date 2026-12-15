@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/constants/app_assets.dart';
 import '../../core/constants/app_colors.dart';
@@ -91,7 +92,7 @@ class _HeaderTopAppBarState extends State<HeaderTopAppBar> {
     }
 
     // Existing mobile app bar — preserved, with optional unread bell.
-    return SafeArea(
+    final bar = SafeArea(
       bottom: false,
       child: Container(
         height: 66,
@@ -111,7 +112,8 @@ class _HeaderTopAppBarState extends State<HeaderTopAppBar> {
                   ),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
-                  onPressed: widget.onBackPressed ??
+                  onPressed:
+                      widget.onBackPressed ??
                       () => Navigator.of(context).maybePop(),
                 ),
               ),
@@ -156,6 +158,16 @@ class _HeaderTopAppBarState extends State<HeaderTopAppBar> {
           ],
         ),
       ),
+    );
+    // The region includes the top inset, so Flutter can sample it over
+    // the status bar, but affects only screens that use this light header.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+      ),
+      child: bar,
     );
   }
 }

@@ -33,6 +33,8 @@ class ApiClient {
 
   static const String tokenKey = 'auth_token';
   static const Duration _timeout = Duration(seconds: 20);
+  static const _connectionMessage =
+      'Unable to reach the server. Check your connection.';
 
   /// Central host from [ApiConfig].
   /// Override any build with `--dart-define=API_BASE_URL=https://host`.
@@ -110,14 +112,10 @@ class ApiClient {
     } on http.ClientException {
       // Covers mobile socket failures and browser/web network errors
       // (including CORS blocks, which surface as failed browser fetches).
-      throw const ApiException(
-          'Unable to reach the server. Check your connection '
-          '(for website debug, keep the local API running on port 5162).');
+      throw const ApiException(_connectionMessage);
     } catch (error) {
       if (error is ApiException) rethrow;
-      throw const ApiException(
-          'Unable to reach the server. Check your connection '
-          '(for website debug, keep the local API running on port 5162).');
+      throw const ApiException(_connectionMessage);
     }
 
     final decoded = _decode(response.body);

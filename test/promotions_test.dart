@@ -1,13 +1,165 @@
+import 'dart:async';
+
 import 'package:community/core/network/api_client.dart';
 import 'package:community/data/repositories/promotions_repository.dart';
 import 'package:community/features/promotions/home_sponsor.dart';
 import 'package:community/features/home/home_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  testWidgets(
+    'last eligible Home card survives an offline cold start briefly',
+    (tester) async {
+      var now = DateTime.utc(2026, 12, 15, 18, 59, 58);
+      final expires = now.add(const Duration(seconds: 2));
+      final failedRefresh = Completer<http.Response>();
+      var online = true;
+      final repository = PromotionsRepository(
+        now: () => now,
+        api: ApiClient(
+          client: MockClient((_) async {
+            if (!online) return failedRefresh.future;
+            return http.Response(
+              '{"homeSponsors":[{"name":"Valley Grocer"}],'
+              '"homeSponsorsExpiresAtUtc":"${expires.toIso8601String()}"}',
+              200,
+            );
+          }),
+        ),
+      );
+      Widget app() => MaterialApp(
+        home: Scaffold(body: HomeSponsor(repository: repository)),
+      );
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      expect(find.text('Valley Grocer'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+
+      online = false;
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      // The saved card appears even while the network request is pending.
+      expect(find.text('Valley Grocer'), findsOneWidget);
+      failedRefresh.complete(http.Response('', 503));
+      await tester.pumpAndSettle();
+      expect(find.text('Valley Grocer'), findsOneWidget);
+
+      now = expires;
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Valley Grocer'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      expect(find.text('Sponsored'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      repository.dispose();
+    },
+  );
+
+  testWidgets('a successful empty Home refresh clears the offline card', (
+    tester,
+  ) async {
+    final now = DateTime.utc(2026, 12, 15, 18, 5);
+    final expires = now.add(const Duration(minutes: 15));
+    var response = 0;
+    final repository = PromotionsRepository(
+      now: () => now,
+      api: ApiClient(
+        client: MockClient(
+          (_) async => switch (response) {
+            0 => http.Response(
+              '{"homeSponsors":[{"name":"Valley Grocer"}],'
+              '"homeSponsorsExpiresAtUtc":"${expires.toIso8601String()}"}',
+              200,
+            ),
+            1 => http.Response('{"homeSponsors":[]}', 200),
+            _ => http.Response('', 503),
+          },
+        ),
+      ),
+    );
+    Widget app({bool isActive = true}) => MaterialApp(
+      home: Scaffold(
+        body: HomeSponsor(repository: repository, isActive: isActive),
+      ),
+    );
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('Valley Grocer'), findsOneWidget);
+
+    await tester.pumpWidget(app(isActive: false));
+    response = 1;
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('Sponsored'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    response = 2;
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('Sponsored'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repository.dispose();
+  });
+
+  testWidgets('a legacy live sponsor is not reused offline', (tester) async {
+    var online = true;
+    final repository = PromotionsRepository(
+      api: ApiClient(
+        client: MockClient((request) async {
+          if (!online) return http.Response('', 503);
+          if (request.url.path.endsWith('active-v11')) {
+            return http.Response('', 404);
+          }
+          return http.Response('{"home":{"name":"Legacy shop"}}', 200);
+        }),
+      ),
+    );
+    Widget app() => MaterialApp(
+      home: Scaffold(body: HomeSponsor(repository: repository)),
+    );
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('Legacy shop'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    online = false;
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('Sponsored'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repository.dispose();
+  });
+
+  testWidgets('the light Home header requests dark Android status icons', (
+    tester,
+  ) async {
+    final repository = PromotionsRepository(
+      api: ApiClient(client: MockClient((_) async => http.Response('{}', 200))),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: HomeScreen(promotionsRepository: repository)),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<AnnotatedRegion<SystemUiOverlayStyle>>(
+            find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+          )
+          .map((region) => region.value.statusBarIconBrightness),
+      contains(Brightness.dark),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    repository.dispose();
+  });
+
   testWidgets('paid Home placement is labelled Sponsored', (tester) async {
     final api = ApiClient(
       client: MockClient((request) async {
