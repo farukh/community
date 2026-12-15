@@ -5,6 +5,7 @@ import '../../../data/models/water_supply_model.dart';
 import '../../../data/repositories/water_supply_repository.dart';
 import '../../../shared/widgets/async_state_views.dart';
 import '../admin_common.dart';
+import 'admin_water_reminder_settings_screen.dart';
 
 enum _MonthStatus { notCreated, draft, published }
 
@@ -261,6 +262,22 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
         children: [
           _buildSocietyBar(),
           _buildMonthBar(),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.notifications_outlined),
+              label: const Text('Reminder settings'),
+              onPressed: _busy
+                  ? null
+                  : () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => AdminWaterReminderSettingsScreen(
+                          repository: _repository,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
           Expanded(child: _buildBody()),
           if (!_loading && _error == null) _buildActions(),
         ],

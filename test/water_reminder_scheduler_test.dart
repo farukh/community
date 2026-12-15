@@ -2,6 +2,7 @@ import 'package:community/core/notifications/local_notification_service.dart';
 import 'package:community/core/notifications/notification_ids.dart';
 import 'package:community/core/notifications/water_supply_notification_scheduler.dart';
 import 'package:community/core/preferences/water_notification_prefs.dart';
+import 'package:community/data/models/water_reminder_settings.dart';
 import 'package:community/data/models/water_supply_model.dart';
 import 'package:community/data/repositories/water_supply_repository.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -11,10 +12,23 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 class _Calendar extends WaterSupplyRepository {
-  _Calendar(this.days, {this.offline = false});
+  _Calendar(
+    this.days, {
+    this.offline = false,
+    this.settingsOffline = false,
+    this.settings = WaterReminderSettings.defaults,
+  });
 
   final Map<DateTime, Set<String>> days;
   final bool offline;
+  final bool settingsOffline;
+  final WaterReminderSettings settings;
+
+  @override
+  Future<WaterReminderSettings> fetchReminderSettings() async {
+    if (settingsOffline) throw StateError('settings network unavailable');
+    return settings;
+  }
 
   @override
   Future<WaterSupplyMonth?> fetchPublishedMonth(
@@ -139,6 +153,43 @@ void main() {
       expect(native.cancelled, [123]);
     },
   );
+
+  test('custom times and block text survive a settings outage', () async {
+    final prefs = WaterNotificationPrefs();
+    await prefs.setDefaultBlock(blockId: 'LIL-D', blockName: 'Lilly Block D');
+    final now = tz.TZDateTime.now(tz.local);
+    final date = DateTime(now.year, now.month, now.day + 3);
+    final days = {
+      date: {'LIL-D'},
+    };
+    final online = _LocalReminders([]);
+    final offline = _LocalReminders([]);
+    const settings = WaterReminderSettings(
+      dayBeforeMinutes: 19 * 60 + 45,
+      dayBeforeMessage: 'Check water tomorrow: {block}',
+      supplyDayMinutes: 8 * 60 + 15,
+      supplyDayMessage: 'Water today: {block}',
+    );
+    await WaterSupplyNotificationScheduler(
+      repository: _Calendar(days, settings: settings),
+      prefs: prefs,
+      notifications: online,
+    ).refresh();
+    await WaterSupplyNotificationScheduler(
+      repository: _Calendar(days, settingsOffline: true),
+      prefs: prefs,
+      notifications: offline,
+    ).refresh();
+    expect(online.scheduled.map((entry) => entry.body), [
+      'Check water tomorrow: Lilly Block D',
+      'Water today: Lilly Block D',
+    ]);
+    expect(online.scheduled.first.when.hour, 19);
+    expect(online.scheduled.first.when.minute, 45);
+    expect(online.scheduled.last.when.hour, 8);
+    expect(online.scheduled.last.when.minute, 15);
+    expect(offline.scheduled, online.scheduled);
+  });
 
   test(
     'default with no published dates does not fall back to generic alarms',

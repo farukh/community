@@ -22,6 +22,17 @@ namespace communityApi.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("Community.Api.Models.WaterSupply.WaterReminderSettings", b =>
+                {
+                    b.Property<int>("Id").HasColumnType("int");
+                    b.Property<string>("DayBeforeMessage").IsRequired().HasMaxLength(180).HasColumnType("nvarchar(180)");
+                    b.Property<int>("DayBeforeMinutes").HasColumnType("int");
+                    b.Property<string>("SupplyDayMessage").IsRequired().HasMaxLength(180).HasColumnType("nvarchar(180)");
+                    b.Property<int>("SupplyDayMinutes").HasColumnType("int");
+                    b.HasKey("Id");
+                    b.ToTable("WaterReminderSettings");
+                });
+
             modelBuilder.Entity("Community.Api.Models.Admin", b =>
                 {
                     b.Property<int>("Id")
