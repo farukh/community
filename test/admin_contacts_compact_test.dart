@@ -63,8 +63,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final category = find.text('Add category');
-      await tester.scrollUntilVisible(category, 120);
-      await tester.tap(category);
+      await tester.scrollUntilVisible(category.hitTestable(), 140);
+      await tester.tap(category.hitTestable());
       await tester.pumpAndSettle();
       final close = find.byTooltip('Close add category');
       expect(tester.getRect(close).right, lessThanOrEqualTo(320));
@@ -74,13 +74,13 @@ void main() {
       expect(repository.createCategoryCalls, 0);
 
       final add = find.byTooltip('Add contact to $_category');
-      await tester.scrollUntilVisible(add, 150);
+      await tester.scrollUntilVisible(add.hitTestable(), 125);
       expect(tester.getRect(add).right, lessThanOrEqualTo(320));
       final edit = find.byTooltip('Edit $_name');
-      await tester.scrollUntilVisible(edit, 150);
+      await tester.scrollUntilVisible(edit.hitTestable(), 125);
       expect(tester.getRect(edit).right, lessThanOrEqualTo(320));
       final delete = find.byTooltip('Delete $_name');
-      await tester.ensureVisible(delete);
+      expect(delete.hitTestable(), findsOneWidget);
       expect(tester.getRect(delete).right, lessThanOrEqualTo(320));
       await tester.tap(delete);
       await tester.pumpAndSettle();
