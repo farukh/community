@@ -71,7 +71,7 @@ public sealed class CommunityServicesController(ApplicationDbContext db) : Contr
             return BadRequest(new { message = "Choose an eligible Promotions category for Local Ride Options only." });
         var ids = input.ContactIds ?? [];
         if (ids.Length > 30 || ids.Distinct().Count() != ids.Length ||
-            await db.CommunityServiceContacts.CountAsync(x => ids.Contains(x.Id), ct) != ids.Length)
+            (ids.Length > 0 && await db.CommunityServiceContacts.CountAsync(x => ids.Contains(x.Id), ct) != ids.Length))
             return BadRequest(new { message = "Choose up to 30 different saved contacts." });
         var row = await db.CommunityServiceSections.FindAsync([key], ct);
         if (row is null)
@@ -137,20 +137,21 @@ public sealed class CommunityServicesController(ApplicationDbContext db) : Contr
          !uri.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) &&
          string.IsNullOrEmpty(uri.UserInfo));
 
+    // MVC validates positional records using constructor parameter metadata.
     public sealed record SectionInput(
-        [property: Required, MaxLength(100)] string Title,
-        [property: Required, MaxLength(24)] string Status,
-        [property: MaxLength(500)] string? Notice,
-        [property: MaxLength(250)] string? Hours,
-        [property: MaxLength(1000)] string? DirectionsUrl,
-        [property: Range(-1000, 1000)] int SortOrder, Guid[]? ContactIds,
-        [property: MaxLength(50)] string? FeaturedCategoryCode = null);
+        [Required, MaxLength(100)] string Title,
+        [Required, MaxLength(24)] string Status,
+        [MaxLength(500)] string? Notice,
+        [MaxLength(250)] string? Hours,
+        [MaxLength(1000)] string? DirectionsUrl,
+        [Range(-1000, 1000)] int SortOrder, Guid[]? ContactIds,
+        [MaxLength(50)] string? FeaturedCategoryCode = null);
     public sealed record ContactInput(
-        [property: Required, MaxLength(100)] string Name,
-        [property: MaxLength(50)] string? Label,
-        [property: MaxLength(32)] string? Phone,
-        [property: MaxLength(50)] string? SecondLabel,
-        [property: MaxLength(32)] string? SecondPhone,
-        [property: MaxLength(32)] string? WhatsAppPhone,
-        [property: MaxLength(1000)] string? BookingUrl, DateOnly? LastVerifiedOn);
+        [Required, MaxLength(100)] string Name,
+        [MaxLength(50)] string? Label,
+        [MaxLength(32)] string? Phone,
+        [MaxLength(50)] string? SecondLabel,
+        [MaxLength(32)] string? SecondPhone,
+        [MaxLength(32)] string? WhatsAppPhone,
+        [MaxLength(1000)] string? BookingUrl, DateOnly? LastVerifiedOn);
 }
