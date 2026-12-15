@@ -36,10 +36,12 @@ class WebHomePage extends StatelessWidget {
     super.key,
     this.onNavigateToTab,
     this.promotionsRepository,
+    this.isActive = true,
   });
 
   final void Function(int index)? onNavigateToTab;
   final PromotionsRepository? promotionsRepository;
+  final bool isActive;
 
   void _open(BuildContext context, Widget page) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -172,7 +174,10 @@ class WebHomePage extends StatelessWidget {
                       const SizedBox(height: 10),
                       _ServiceRows(tiles: priority, maxColumns: 2),
                       const SizedBox(height: 8),
-                      HomeSponsor(repository: promotionsRepository),
+                      HomeSponsor(
+                        repository: promotionsRepository,
+                        isActive: isActive,
+                      ),
                       _ServiceRows(tiles: services, maxColumns: 3),
                     ],
                   ),

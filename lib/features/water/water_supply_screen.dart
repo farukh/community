@@ -7,18 +7,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/constants/app_colors.dart';
-import '../../core/network/api_client.dart';
 import '../../core/notifications/notification_bootstrap.dart';
 import '../../core/notifications/water_reminder_permission.dart';
 import '../../core/preferences/water_notification_prefs.dart';
 import '../../core/responsive/layout_breakpoints.dart';
 import '../../data/models/water_supply_model.dart';
+import '../../data/repositories/water_schedule_cache.dart';
 import '../../data/repositories/water_supply_repository.dart';
 
 enum _ScheduleViewState { loading, loaded, empty, error }
 
 class WaterSupplyScreen extends StatefulWidget {
   final bool showBackButton;
+  final bool isActive;
   final String? initialBlockId;
   final WaterSupplyRepository? repository;
   final Future<void> Function()? refreshReminders;
@@ -27,6 +28,7 @@ class WaterSupplyScreen extends StatefulWidget {
   const WaterSupplyScreen({
     super.key,
     this.showBackButton = false,
+    this.isActive = true,
     this.initialBlockId,
     this.repository,
     this.refreshReminders,
@@ -42,7 +44,8 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
   late final WaterSupplyRepository _repository =
       widget.repository ?? WaterSupplyRepository();
   final WaterNotificationPrefs _prefs = WaterNotificationPrefs();
-  List<WaterSupplySociety> _societies = const [];
+  final WaterScheduleCache _cache = WaterScheduleCache();
+  List<WaterSupplySociety> _societies = WaterSupplyRepository.fallbackSocieties;
   List<WaterBlock> _blocks = const [];
   String? _selectedSocietyId;
   String? _selectedBlockId;
@@ -52,7 +55,9 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
   _ScheduleViewState _viewState = _ScheduleViewState.loading;
   WaterSupplyMonth? _monthData;
   WaterMonthSchedule? _schedule;
-  String? _errorMessage;
+  DateTime? _lastUpdated;
+  bool _showSavedSchedule = false;
+  bool _ready = false;
   String? _emptyMessage;
   int _requestId = 0;
   bool _savingDefault = false;
@@ -84,6 +89,14 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
   }
 
   @override
+  void didUpdateWidget(covariant WaterSupplyScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive && _ready) {
+      unawaited(_load());
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -93,6 +106,7 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_readReminderPermission());
+      if (widget.isActive && _ready) unawaited(_load());
     }
   }
 
@@ -188,68 +202,136 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
           savedSociety ??
           'lilly';
     });
-    await _load(reloadBlocks: true);
+    _ready = true;
+    if (widget.isActive) await _load();
   }
 
-  Future<void> _load({bool reloadBlocks = false}) async {
-    final requestId = ++_requestId;
-    setState(() => _viewState = _ScheduleViewState.loading);
+  Future<void> _refreshSocieties(int requestId) async {
     try {
-      if (_societies.isEmpty) {
-        final societies = await _repository.fetchSocieties();
-        if (!mounted || requestId != _requestId) return;
-        _societies = societies;
-        _selectedSocietyId ??=
-            societies.isEmpty ? 'lilly' : societies.first.id;
-      }
+      final societies = await _repository.fetchSocieties();
+      if (!mounted || requestId != _requestId) return;
+      _showSocieties(societies);
+    } catch (_) {
+      // The directory is not required to read a saved or live calendar.
+    }
+  }
 
-      final societyId = _selectedSocietyId ?? 'lilly';
-      if (reloadBlocks || _blocks.isEmpty) {
-        final blocks = await _repository.fetchBlocks(societyId: societyId);
-        if (!mounted || requestId != _requestId) return;
-        _blocks = blocks;
-      }
+  void _showSocieties(List<WaterSupplySociety> societies) {
+    final calendar = _monthData;
+    final matchingName = calendar?.societyName;
+    setState(() {
+      _societies = [
+        for (final society in societies)
+          if (society.id == calendar?.societyId &&
+              matchingName != null &&
+              matchingName.isNotEmpty)
+            WaterSupplySociety(id: society.id, name: matchingName)
+          else
+            society,
+        if (calendar != null && !societies.any((s) => s.id == calendar.societyId))
+          WaterSupplySociety(
+            id: calendar.societyId,
+            name: matchingName?.isNotEmpty == true
+                ? matchingName!
+                : calendar.societyId,
+          ),
+      ];
+    });
+  }
 
+  void _displayMonth(String societyId, WaterSupplyMonth? month) {
+    _monthData = month;
+    _blocks = WaterBlock.ensureComplete(societyId, month?.blocks ?? const []);
+    if (!_blocks.any((b) => b.id == _selectedBlockId)) {
+      // Keep selection only if it belongs to this society; otherwise restore a
+      // matching saved default, never guess which block the resident wants.
+      _selectedBlockId = _blocks.any((b) => b.id == _defaultBlockId)
+          ? _defaultBlockId
+          : null;
+    }
+    _applySchedule();
+  }
+
+  Future<void> _load() async {
+    final requestId = ++_requestId;
+    final societyId = _selectedSocietyId ?? 'lilly';
+    final year = _selectedMonth.year;
+    final monthNumber = _selectedMonth.month;
+    bool isCurrent() => mounted && requestId == _requestId;
+
+    // Keep an already-visible schedule on resume. Never render those dates
+    // under a different society or month while its own cache lookup runs.
+    if (_monthData?.societyId != societyId ||
+        _monthData?.year != year ||
+        _monthData?.month != monthNumber) {
+      setState(() {
+        _monthData = null;
+        _schedule = null;
+        _lastUpdated = null;
+        _showSavedSchedule = false;
+        _viewState = _ScheduleViewState.loading;
+      });
+    }
+
+    final saved = await _cache.read(societyId, year, monthNumber);
+    if (!isCurrent()) return;
+    if (saved != null && _monthData == null) {
+      setState(() {
+        _lastUpdated = saved.updatedAt;
+        _showSavedSchedule = true;
+        _displayMonth(societyId, saved.month);
+      });
+      _showSocieties(_societies);
+    }
+
+    unawaited(_refreshSocieties(requestId));
+    try {
       final month = await _repository.fetchPublishedMonth(
         societyId,
-        _selectedMonth.year,
-        _selectedMonth.month,
+        year,
+        monthNumber,
       );
-      if (!mounted || requestId != _requestId) return;
-      setState(() {
-        _monthData = month;
-        if (month != null && month.blocks.isNotEmpty) {
-          _blocks = WaterBlock.ensureComplete(societyId, month.blocks);
+      if (!isCurrent()) return;
+      if (month != null &&
+          (month.societyId != societyId ||
+              month.year != year ||
+              month.month != monthNumber)) {
+        throw const FormatException('Unexpected water calendar scope');
+      }
+
+      // Legacy servers use 404, which the repository exposes as null. It may
+      // mean the route is missing, so never let it erase a known publication.
+      if (month == null && _monthData?.isPublished == true) {
+        setState(() => _showSavedSchedule = true);
+        return;
+      }
+
+      final updated = DateTime.now();
+      if (month != null) {
+        if (month.isPublished) {
+          await _cache.save(SavedWaterSchedule(month, updated));
         } else {
-          _blocks = WaterBlock.ensureComplete(societyId, _blocks);
+          // A successful explicit unpublish is authoritative.
+          await _cache.clear(societyId, year, monthNumber);
         }
-        // Keep selection only when it still belongs to this society; otherwise
-        // fall back to the saved default if it matches, else null (no auto-pick).
-        if (!_blocks.any((b) => b.id == _selectedBlockId)) {
-          final defaultInSociety = _defaultBlockId != null &&
-              _blocks.any((b) => b.id == _defaultBlockId);
-          _selectedBlockId = defaultInSociety ? _defaultBlockId : null;
-        }
-        _applySchedule();
+      }
+      if (!isCurrent()) return;
+      setState(() {
+        _lastUpdated = month?.isPublished == true ? updated : null;
+        _showSavedSchedule = false;
+        _displayMonth(societyId, month);
       });
-      // Refresh reminders off the calendar UI path.
+      _showSocieties(_societies);
       unawaited(_refreshReminders());
-    } on ApiException catch (e) {
-      if (!mounted || requestId != _requestId) return;
-      setState(() {
-        _monthData = null;
-        _schedule = null;
-        _errorMessage = e.message;
-        _viewState = _ScheduleViewState.error;
-      });
     } catch (_) {
-      if (!mounted || requestId != _requestId) return;
+      if (!isCurrent()) return;
       setState(() {
-        _monthData = null;
-        _schedule = null;
-        _errorMessage =
-            'Unable to reach the server. Check your connection.';
-        _viewState = _ScheduleViewState.error;
+        if (_monthData?.isPublished == true) {
+          _showSavedSchedule = true;
+        } else {
+          _schedule = null;
+          _viewState = _ScheduleViewState.error;
+        }
       });
     }
   }
@@ -262,8 +344,14 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
       _selectedDate = null;
       _blocks = const [];
     });
-    await _prefs.setDefaultSocietyId(societyId);
-    await _load(reloadBlocks: true);
+    // Start the new scoped load without waiting on the preference write.
+    final load = _load();
+    try {
+      await _prefs.setDefaultSocietyId(societyId);
+    } catch (_) {
+      // Preference storage failure does not prevent switching societies.
+    }
+    await load;
   }
 
   Future<void> _setAsDefault() async {
@@ -349,7 +437,7 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
     if (blockId == _selectedBlockId) return;
     setState(() {
       _selectedBlockId = blockId;
-      _applySchedule();
+      if (_monthData != null) _applySchedule();
     });
   }
 
@@ -359,7 +447,7 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
       _selectedMonth.month + delta,
     );
     _selectedDate = null;
-    _load(reloadBlocks: false);
+    unawaited(_load());
   }
 
   void _selectDate(DateTime date) {
@@ -367,6 +455,13 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
       _selectedDate = date;
       _applySchedule();
     });
+  }
+
+  String _savedScheduleLabel(BuildContext context, DateTime updatedAt) {
+    final locale = MaterialLocalizations.of(context);
+    final local = updatedAt.toLocal();
+    return 'Saved schedule · Last updated ${locale.formatShortDate(local)} '
+        '${locale.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
   }
 
   @override
@@ -410,7 +505,7 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
                             ),
                             child: Column(
                               children: [
-                                if (_societies.isNotEmpty) ...[
+                                if (_societies.isNotEmpty && _selectedSocietyId != null) ...[
                                   _SocietySelectorCard(
                                     societies: _societies,
                                     selectedSocietyId: _selectedSocietyId,
@@ -441,19 +536,33 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
                                   ),
                                   const SizedBox(height: 12),
                                 ],
-                                _ScheduleCard(
-                                  viewState: _viewState,
-                                  schedule: _schedule,
-                                  monthLabel:
-                                      '${waterMonthName(_selectedMonth.month)} ${_selectedMonth.year}',
-                                  errorMessage: _errorMessage,
-                                  emptyMessage: _emptyMessage,
-                                  selectedDate: _selectedDate,
-                                  today: _today,
-                                  onRetry: () => _load(reloadBlocks: true),
-                                  onPreviousMonth: () => _shiftMonth(-1),
-                                  onNextMonth: () => _shiftMonth(1),
-                                  onSelectDate: _selectDate,
+                                if (_showSavedSchedule && _lastUpdated != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: Text(
+                                      _savedScheduleLabel(context, _lastUpdated!),
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                TickerMode(
+                                  enabled: widget.isActive,
+                                  child: _ScheduleCard(
+                                    key: ValueKey((_selectedSocietyId, _selectedMonth)),
+                                    viewState: _viewState,
+                                    schedule: _schedule,
+                                    monthLabel:
+                                        '${waterMonthName(_selectedMonth.month)} ${_selectedMonth.year}',
+                                    emptyMessage: _emptyMessage,
+                                    selectedDate: _selectedDate,
+                                    today: _today,
+                                    onRetry: _load,
+                                    onPreviousMonth: () => _shiftMonth(-1),
+                                    onNextMonth: () => _shiftMonth(1),
+                                    onSelectDate: _selectDate,
+                                  ),
                                 ),
                                 const SizedBox(height: 12),
                                 if (maintenance != null && maintenance.status != 'hidden')
@@ -956,7 +1065,6 @@ class _ScheduleCard extends StatelessWidget {
   final _ScheduleViewState viewState;
   final WaterMonthSchedule? schedule;
   final String monthLabel;
-  final String? errorMessage;
   final String? emptyMessage;
   final DateTime? selectedDate;
   final DateTime today;
@@ -966,10 +1074,10 @@ class _ScheduleCard extends StatelessWidget {
   final ValueChanged<DateTime> onSelectDate;
 
   const _ScheduleCard({
+    super.key,
     required this.viewState,
     required this.schedule,
     required this.monthLabel,
-    required this.errorMessage,
     this.emptyMessage,
     required this.selectedDate,
     required this.today,
@@ -1015,8 +1123,7 @@ class _ScheduleCard extends StatelessWidget {
               ),
               _MessageState(
                 title: 'Unable to update schedule',
-                message: errorMessage ??
-                    'Check your internet connection and try again.',
+                message: 'Check your internet connection and try again.',
                 actionLabel: 'Try Again',
                 onAction: onRetry,
               ),

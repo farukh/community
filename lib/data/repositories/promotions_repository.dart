@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../core/network/api_client.dart';
 
 const promotionBusinessCategory = 'BusinessContacts';
@@ -12,30 +16,37 @@ class PromotionPlacement {
   final List<Map<String, dynamic>> homeSponsors;
   final List<int> featuredContactIds;
   List<Map<String, dynamic>> get sponsors =>
-      homeSponsors.isNotEmpty ? homeSponsors : [if (home != null) home!];
-  Set<int> get featured => {
-    ...featuredContactIds,
-    if (featuredContactId != null) featuredContactId!,
-  };
+      homeSponsors.isNotEmpty ? homeSponsors : [?home];
+  Set<int> get featured => {...featuredContactIds, ?featuredContactId};
 
   final Map<String, dynamic>? home;
   final int? featuredContactId;
 }
 
+/// A successful Home response (possibly empty). A missing expiry means the
+/// server did not authorize storing or using this placement offline.
+class HomeSponsorSnapshot {
+  const HomeSponsorSnapshot(this.sponsors, this.expiresAt);
+
+  final List<Map<String, dynamic>> sponsors;
+  final DateTime? expiresAt;
+
+  bool freshAt(DateTime now) => expiresAt != null && expiresAt!.isAfter(now);
+}
+
 class PromotionsRepository {
-  PromotionsRepository({ApiClient? api}) : _api = api ?? ApiClient();
+  PromotionsRepository({ApiClient? api, DateTime Function()? now})
+    : _api = api ?? ApiClient(),
+      now = now ?? DateTime.now;
+
+  final DateTime Function() now;
+  String get _homeCacheKey => 'activeHomeSponsors:v1:${ApiClient.baseUrl}';
   final ApiClient _api;
   static const _admin = '/api/admin/promotions';
 
   Future<PromotionPlacement> active() async {
     try {
-      dynamic data;
-      try {
-        data = await _api.get('/api/promotions/active-v11');
-      } on ApiException catch (error) {
-        if (!error.isNotFound) rethrow;
-        data = await _api.get('/api/promotions/active');
-      }
+      final data = await _activeData();
       if (data is! Map<String, dynamic>) return const PromotionPlacement();
       final home = data['home'];
       final featured = data['featuredContactId'];
@@ -53,6 +64,101 @@ class PromotionsRepository {
       // Older APIs and transient errors must not block resident information.
       return const PromotionPlacement();
     }
+  }
+
+  Future<dynamic> _activeData() async {
+    try {
+      return await _api.get('/api/promotions/active-v11');
+    } on ApiException catch (error) {
+      if (!error.isNotFound) rethrow;
+      return await _api.get('/api/promotions/active');
+    }
+  }
+
+  /// Keep a transport failure distinct from the server affirming no sponsor.
+  Future<HomeSponsorSnapshot> fetchHomeSponsors() async {
+    final data = await _activeData();
+    if (data is! Map<String, dynamic> ||
+        (!data.containsKey('homeSponsors') && !data.containsKey('home'))) {
+      throw const FormatException('Invalid Home sponsor response');
+    }
+
+    final list = data.containsKey('homeSponsors')
+        ? data['homeSponsors']
+        : [?data['home']];
+    final sponsors = _parseHomeSponsors(list);
+    final expiry = _parseExpiry(data['homeSponsorsExpiresAtUtc']);
+    return HomeSponsorSnapshot(sponsors, expiry);
+  }
+
+  Future<HomeSponsorSnapshot?> readCachedHomeSponsors() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_homeCacheKey);
+      if (raw == null) return null;
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final snapshot = HomeSponsorSnapshot(
+        _parseHomeSponsors(data['sponsors']),
+        _parseExpiry(data['expiresAt']),
+      );
+      return snapshot.freshAt(now()) && snapshot.sponsors.isNotEmpty
+          ? snapshot
+          : null;
+    } catch (_) {
+      // Optional caching must never block the Home screen.
+      return null;
+    }
+  }
+
+  Future<void> saveHomeSponsors(HomeSponsorSnapshot snapshot) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (snapshot.sponsors.isEmpty || !snapshot.freshAt(now())) {
+        await prefs.remove(_homeCacheKey);
+      } else {
+        await prefs.setString(
+          _homeCacheKey,
+          jsonEncode({
+            'sponsors': snapshot.sponsors,
+            'expiresAt': snapshot.expiresAt!.toUtc().toIso8601String(),
+          }),
+        );
+      }
+    } catch (_) {
+      // The app still has the live response when local storage is unavailable.
+    }
+  }
+
+  static DateTime? _parseExpiry(dynamic value) {
+    if (value is! String) return null;
+    final parsed = DateTime.tryParse(value);
+    return parsed != null && parsed.isUtc ? parsed : null;
+  }
+
+  static List<Map<String, dynamic>> _parseHomeSponsors(dynamic value) {
+    if (value is! List) {
+      throw const FormatException('Invalid Home sponsors');
+    }
+    const optionalText = [
+      'description',
+      'categoryName',
+      'phoneNumber',
+      'secondaryNumber',
+      'whatsAppNumber',
+    ];
+    return value
+        .map((entry) {
+          if (entry is! Map<String, dynamic> ||
+              entry['name'] is! String ||
+              (entry['name'] as String).trim().isEmpty ||
+              optionalText.any(
+                (key) => entry[key] != null && entry[key] is! String,
+              )) {
+            throw const FormatException('Invalid Home sponsor');
+          }
+          return entry;
+        })
+        .toList(growable: false);
   }
 
   Future<List<Map<String, dynamic>>> bookings() async =>

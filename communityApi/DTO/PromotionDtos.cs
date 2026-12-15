@@ -20,4 +20,5 @@ public sealed record PublicPromotionDto(int ContactId, string Name, string? Desc
     string? PhoneNumber, string? SecondaryNumber, string? WhatsAppNumber = null,
     string? CategoryName = null);
 public sealed record PublicPromotionsDto(PublicPromotionDto? Home, int? FeaturedContactId);
-public sealed record ActivePromotionsDto(IReadOnlyList<PublicPromotionDto> HomeSponsors, IReadOnlyList<int> FeaturedContactIds);
+public sealed record ActivePromotionsDto(IReadOnlyList<PublicPromotionDto> HomeSponsors, IReadOnlyList<int> FeaturedContactIds,
+    DateTimeOffset? HomeSponsorsExpiresAtUtc = null);

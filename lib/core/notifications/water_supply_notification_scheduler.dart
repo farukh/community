@@ -26,10 +26,6 @@ class WaterSupplyNotificationScheduler {
   final WaterNotificationPrefs _prefs;
   final LocalNotificationService _notifications;
 
-  /// General reminder hour when no default sector is set.
-  static const int generalHour = 10;
-  static const int generalMinute = 0;
-
   /// How many months ahead to look for open supply days.
   static const int monthsAhead = 2;
 
@@ -76,7 +72,9 @@ class WaterSupplyNotificationScheduler {
     var calendarUnavailable = false;
 
     if (general) {
-      retained.addAll(await _scheduleGeneralReminders());
+      final settings = await _loadReminderSettings();
+      if (await _prefs.getDefaultBlockId() != null) return;
+      retained.addAll(await _scheduleGeneralReminders(settings));
     } else if (blockId != null) {
       final blockName = await _prefs.getDefaultBlockName() ?? 'Block $blockId';
       final settingsFuture = _loadReminderSettings();
@@ -253,7 +251,10 @@ class WaterSupplyNotificationScheduler {
   /// Stable calendar-day parity prevents repeated app resumes from moving the
   /// next generic reminder indefinitely. Construct civil dates for DST safety.
   @visibleForTesting
-  static List<tz.TZDateTime> generalReminderTimes(tz.TZDateTime now) {
+  static List<tz.TZDateTime> generalReminderTimes(
+    tz.TZDateTime now, {
+    int minutes = WaterReminderSettings.defaultNoDefaultBlockMinutes,
+  }) {
     final evenDay = _generalDayNumber(now).isEven;
     var offset = evenDay ? 0 : 1;
     tz.TZDateTime atOffset(int days) => tz.TZDateTime(
@@ -261,8 +262,8 @@ class WaterSupplyNotificationScheduler {
       now.year,
       now.month,
       now.day + days,
-      generalHour,
-      generalMinute,
+      minutes ~/ 60,
+      minutes % 60,
     );
     if (!atOffset(offset).isAfter(now)) offset += 2;
     return List.generate(
@@ -271,9 +272,14 @@ class WaterSupplyNotificationScheduler {
     );
   }
 
-  Future<Set<int>> _scheduleGeneralReminders() async {
+  Future<Set<int>> _scheduleGeneralReminders(
+    WaterReminderSettings settings,
+  ) async {
     final now = tz.TZDateTime.now(tz.local);
-    final times = generalReminderTimes(now);
+    final times = generalReminderTimes(
+      now,
+      minutes: settings.noDefaultBlockMinutes,
+    );
     final todayIndex = _generalDayNumber(now);
     final ids = <int>{
       if (todayIndex.isEven) NotificationIds.general(todayIndex),
@@ -284,7 +290,7 @@ class WaterSupplyNotificationScheduler {
       await _notifications.zonedSchedule(
         id: id,
         title: 'NeighborHub — Water Supply Update',
-        body: 'Water supply kab ani hay? Check in App…',
+        body: settings.noDefaultBlockMessage,
         when: when,
         payload: NotificationIds.payload(kind: NotificationIds.kindGeneral),
       );

@@ -4,8 +4,13 @@ class WaterReminderSettings {
     required this.dayBeforeMessage,
     required this.supplyDayMinutes,
     required this.supplyDayMessage,
+    this.noDefaultBlockMinutes = defaultNoDefaultBlockMinutes,
+    this.noDefaultBlockMessage = defaultNoDefaultBlockMessage,
   });
 
+  static const int defaultNoDefaultBlockMinutes = 10 * 60;
+  static const String defaultNoDefaultBlockMessage =
+      'Water supply kab ani hay? Check in App…';
   static const int maxMessageLength = 180;
   static const defaults = WaterReminderSettings(
     dayBeforeMinutes: 20 * 60,
@@ -18,6 +23,8 @@ class WaterReminderSettings {
   final String dayBeforeMessage;
   final int supplyDayMinutes;
   final String supplyDayMessage;
+  final int noDefaultBlockMinutes;
+  final String noDefaultBlockMessage;
 
   factory WaterReminderSettings.fromJson(Map<String, dynamic> json) {
     int minutes(String key) {
@@ -38,11 +45,25 @@ class WaterReminderSettings {
       return value.trim();
     }
 
+    final hasNoDefaultBlockSettings =
+        json.containsKey('noDefaultBlockMinutes') ||
+        json.containsKey('noDefaultBlockMessage');
+    final noDefaultBlockMessage = hasNoDefaultBlockSettings
+        ? message('noDefaultBlockMessage')
+        : defaultNoDefaultBlockMessage;
+    if (noDefaultBlockMessage.toLowerCase().contains('{block}')) {
+      throw const FormatException('Invalid no-default-block reminder message.');
+    }
+
     return WaterReminderSettings(
       dayBeforeMinutes: minutes('dayBeforeMinutes'),
       dayBeforeMessage: message('dayBeforeMessage'),
       supplyDayMinutes: minutes('supplyDayMinutes'),
       supplyDayMessage: message('supplyDayMessage'),
+      noDefaultBlockMinutes: hasNoDefaultBlockSettings
+          ? minutes('noDefaultBlockMinutes')
+          : defaultNoDefaultBlockMinutes,
+      noDefaultBlockMessage: noDefaultBlockMessage,
     );
   }
 
@@ -51,5 +72,7 @@ class WaterReminderSettings {
     'dayBeforeMessage': dayBeforeMessage,
     'supplyDayMinutes': supplyDayMinutes,
     'supplyDayMessage': supplyDayMessage,
+    'noDefaultBlockMinutes': noDefaultBlockMinutes,
+    'noDefaultBlockMessage': noDefaultBlockMessage,
   };
 }

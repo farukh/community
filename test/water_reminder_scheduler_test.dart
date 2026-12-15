@@ -107,11 +107,73 @@ void main() {
 
   test('no selection schedules generic water reminders', () async {
     final native = _LocalReminders([]);
-    await WaterSupplyNotificationScheduler(notifications: native).refresh();
+    await WaterSupplyNotificationScheduler(
+      repository: _Calendar({}, settingsOffline: true),
+      notifications: native,
+    ).refresh();
     expect(native.scheduled, hasLength(16));
     expect(
       native.scheduled.first.body,
       'Water supply kab ani hay? Check in App…',
+    );
+  });
+
+  test(
+    'custom generic reminder survives restart with settings offline',
+    () async {
+      const settings = WaterReminderSettings(
+        dayBeforeMinutes: 1200,
+        dayBeforeMessage: 'Tomorrow',
+        supplyDayMinutes: 420,
+        supplyDayMessage: 'Today',
+        noDefaultBlockMinutes: 645,
+        noDefaultBlockMessage: 'Check your water calendar',
+      );
+      final online = _LocalReminders([]);
+      final offline = _LocalReminders([]);
+      await WaterSupplyNotificationScheduler(
+        repository: _Calendar({}, settings: settings),
+        notifications: online,
+      ).refresh();
+      await WaterSupplyNotificationScheduler(
+        repository: _Calendar({}, settingsOffline: true),
+        notifications: offline,
+      ).refresh();
+
+      expect(offline.scheduled, hasLength(16));
+      for (final entry in offline.scheduled) {
+        expect(entry.body, 'Check your water calendar');
+        expect(entry.when.hour, 10);
+        expect(entry.when.minute, 45);
+        final payload = NotificationIds.parsePayload(entry.payload);
+        expect(payload?['kind'], NotificationIds.kindGeneral);
+        expect(payload?['route'], NotificationIds.payloadWaterSupply);
+        expect(payload?.containsKey('blockId'), isFalse);
+      }
+      expect(offline.scheduled.first, online.scheduled.first);
+      expect(
+        offline.scheduled[1].when.difference(offline.scheduled.first.when),
+        const Duration(days: 2),
+      );
+    },
+  );
+
+  test('legacy API and cached JSON retain the original generic defaults', () {
+    final legacy = WaterReminderSettings.defaults.toJson()
+      ..remove('noDefaultBlockMinutes')
+      ..remove('noDefaultBlockMessage');
+    final settings = WaterReminderSettings.fromJson(legacy);
+    expect(settings.noDefaultBlockMinutes, 600);
+    expect(
+      settings.noDefaultBlockMessage,
+      'Water supply kab ani hay? Check in App…',
+    );
+    expect(
+      () => WaterReminderSettings.fromJson({
+        ...legacy,
+        'noDefaultBlockMinutes': 600,
+      }),
+      throwsFormatException,
     );
   });
 

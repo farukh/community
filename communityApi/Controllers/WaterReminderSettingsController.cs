@@ -8,17 +8,39 @@ using Microsoft.EntityFrameworkCore;
 namespace Community.Api.Controllers;
 
 public sealed record WaterReminderSettingsDto(
-    int DayBeforeMinutes, string DayBeforeMessage, int SupplyDayMinutes, string SupplyDayMessage)
+    int DayBeforeMinutes, string DayBeforeMessage, int SupplyDayMinutes, string SupplyDayMessage,
+    int NoDefaultBlockMinutes, string NoDefaultBlockMessage)
 {
     public static WaterReminderSettingsDto From(WaterReminderSettings row) =>
-        new(row.DayBeforeMinutes, row.DayBeforeMessage, row.SupplyDayMinutes, row.SupplyDayMessage);
+        new(row.DayBeforeMinutes, row.DayBeforeMessage, row.SupplyDayMinutes, row.SupplyDayMessage,
+            row.NoDefaultBlockMinutes, row.NoDefaultBlockMessage);
 }
 
 public sealed record UpdateWaterReminderSettingsRequest(
     [Required, Range(0, 1439)] int? DayBeforeMinutes,
     [Required, StringLength(WaterReminderSettings.MaxMessageLength)] string DayBeforeMessage,
     [Required, Range(0, 1439)] int? SupplyDayMinutes,
-    [Required, StringLength(WaterReminderSettings.MaxMessageLength)] string SupplyDayMessage);
+    [Required, StringLength(WaterReminderSettings.MaxMessageLength)] string SupplyDayMessage,
+    [Range(0, 1439)] int? NoDefaultBlockMinutes = null,
+    [StringLength(WaterReminderSettings.MaxMessageLength)] string? NoDefaultBlockMessage = null)
+    : IValidatableObject
+{
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        // Older web clients omit both values. Preserve the saved pair.
+        if (NoDefaultBlockMinutes is null && NoDefaultBlockMessage is null)
+            yield break;
+
+        if (NoDefaultBlockMinutes is null || string.IsNullOrWhiteSpace(NoDefaultBlockMessage))
+            yield return new ValidationResult(
+                "Provide both a time and message for the no-default-block reminder.",
+                [nameof(NoDefaultBlockMinutes), nameof(NoDefaultBlockMessage)]);
+        else if (NoDefaultBlockMessage.Contains("{block}", StringComparison.OrdinalIgnoreCase))
+            yield return new ValidationResult(
+                "The no-default-block reminder cannot include {block}.",
+                [nameof(NoDefaultBlockMessage)]);
+    }
+}
 
 [ApiController]
 public sealed class WaterReminderSettingsController(ApplicationDbContext db) : ControllerBase
@@ -43,6 +65,11 @@ public sealed class WaterReminderSettingsController(ApplicationDbContext db) : C
         row.DayBeforeMessage = request.DayBeforeMessage.Trim();
         row.SupplyDayMinutes = request.SupplyDayMinutes!.Value;
         row.SupplyDayMessage = request.SupplyDayMessage.Trim();
+        if (request.NoDefaultBlockMinutes is { } minutes && request.NoDefaultBlockMessage is { } message)
+        {
+            row.NoDefaultBlockMinutes = minutes;
+            row.NoDefaultBlockMessage = message.Trim();
+        }
         await db.SaveChangesAsync(ct);
         return Ok(WaterReminderSettingsDto.From(row));
     }

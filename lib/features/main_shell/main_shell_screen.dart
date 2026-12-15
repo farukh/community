@@ -81,12 +81,19 @@ class MainShellScreenState extends State<MainShellScreen> {
 
     final List<Widget> tabs = [
       website
-          ? WebHomePage(onNavigateToTab: switchTab)
-          : HomeScreen(onNavigateToTab: switchTab),
+          ? WebHomePage(
+              onNavigateToTab: switchTab,
+              isActive: _currentIndex == 0,
+            )
+          : HomeScreen(
+              onNavigateToTab: switchTab,
+              isActive: _currentIndex == 0,
+            ),
       WaterTimingScreen(isActive: _currentIndex == 1),
       WaterSupplyScreen(
         key: ValueKey('water-supply-${_waterBlockId ?? 'none'}'),
         initialBlockId: _waterBlockId,
+        isActive: _currentIndex == 2,
       ),
       const ShuttleServiceScreen(),
       MoreScreen(showBackButton: false, websiteLayout: website),

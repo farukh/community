@@ -22,6 +22,24 @@ public class PromotionsTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
+    [Theory]
+    [InlineData(18, 00, 18, 15)]
+    [InlineData(18, 55, 19, 00)]
+    [InlineData(19, 00, 19, 15)]
+    public async Task Home_cache_expires_at_midnight_in_Pakistan_or_after_15_minutes(
+        int hour, int minute, int expiryHour, int expiryMinute)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var clock = new TestClock { Now = new(2027, 1, 1, hour, minute, 0, TimeSpan.Zero) };
+
+        var placement = await new PromotionsController(db, clock).ActiveV11(Ct);
+
+        Assert.Equal(new DateTimeOffset(2027, 1, 1, expiryHour, expiryMinute, 0, TimeSpan.Zero),
+            placement.HomeSponsorsExpiresAtUtc);
+    }
+
     [Fact]
     public async Task Featured_capacity_is_per_category_and_exclusive_Home_uses_all_lanes()
     {

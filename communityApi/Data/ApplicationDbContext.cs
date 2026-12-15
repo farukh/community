@@ -67,6 +67,7 @@ public class ApplicationDbContext : DbContext
         {
             entity.Property(x => x.Id).ValueGeneratedNever();
             entity.Property(x => x.DayBeforeMessage).HasMaxLength(Community.Api.Models.WaterSupply.WaterReminderSettings.MaxMessageLength);
+            entity.Property(x => x.NoDefaultBlockMessage).HasMaxLength(Community.Api.Models.WaterSupply.WaterReminderSettings.MaxMessageLength);
             entity.Property(x => x.SupplyDayMessage).HasMaxLength(Community.Api.Models.WaterSupply.WaterReminderSettings.MaxMessageLength);
         });
 

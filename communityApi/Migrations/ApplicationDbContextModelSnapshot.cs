@@ -27,6 +27,8 @@ namespace communityApi.Migrations
                     b.Property<int>("Id").HasColumnType("int");
                     b.Property<string>("DayBeforeMessage").IsRequired().HasMaxLength(180).HasColumnType("nvarchar(180)");
                     b.Property<int>("DayBeforeMinutes").HasColumnType("int");
+                    b.Property<string>("NoDefaultBlockMessage").IsRequired().HasMaxLength(180).HasColumnType("nvarchar(180)");
+                    b.Property<int>("NoDefaultBlockMinutes").HasColumnType("int");
                     b.Property<string>("SupplyDayMessage").IsRequired().HasMaxLength(180).HasColumnType("nvarchar(180)");
                     b.Property<int>("SupplyDayMinutes").HasColumnType("int");
                     b.HasKey("Id");

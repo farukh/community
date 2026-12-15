@@ -17,11 +17,13 @@ import '../water/water_timing_screen.dart';
 class HomeScreen extends StatelessWidget {
   final void Function(int index)? onNavigateToTab;
   final PromotionsRepository? promotionsRepository;
+  final bool isActive;
 
   const HomeScreen({
     super.key,
     this.onNavigateToTab,
     this.promotionsRepository,
+    this.isActive = true,
   });
 
   void _open(BuildContext context, Widget page, {int? tab}) {
@@ -80,7 +82,7 @@ class HomeScreen extends StatelessWidget {
                 onTap: () =>
                     _open(context, const ContactsScreen(showBackButton: true)),
               ),
-              HomeSponsor(repository: promotionsRepository),
+              HomeSponsor(repository: promotionsRepository, isActive: isActive),
               const SizedBox(height: 12),
               Text(
                 'Daily services',

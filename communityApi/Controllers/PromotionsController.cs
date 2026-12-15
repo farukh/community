@@ -17,8 +17,17 @@ internal static class PromotionRules
         ["Emergency", "Security", "Maintenance", "Water", "Shuttle"], StringComparer.OrdinalIgnoreCase);
     internal static bool CanEnable(string code) => !Protected.Contains(code);
     internal static string FeaturedFor(string category) => "featured:" + category;
-    internal static DateOnly Today(TimeProvider clock) =>
-        DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(TimeSpan.FromHours(5)).DateTime);
+    private static readonly TimeSpan PakistanOffset = TimeSpan.FromHours(5);
+    private static readonly TimeSpan HomeFreshness = TimeSpan.FromMinutes(15);
+    internal static DateOnly Today(TimeProvider clock) => PakistanDate(clock.GetUtcNow());
+    internal static DateOnly PakistanDate(DateTimeOffset now) =>
+        DateOnly.FromDateTime(now.ToOffset(PakistanOffset).DateTime);
+    internal static DateTimeOffset HomeExpiry(DateTimeOffset now, DateOnly today)
+    {
+        var nextMidnight = new DateTimeOffset(today.AddDays(1).ToDateTime(TimeOnly.MinValue), PakistanOffset);
+        var freshnessLimit = now.Add(HomeFreshness);
+        return (freshnessLimit < nextMidnight ? freshnessLimit : nextMidnight).ToUniversalTime();
+    }
     internal static bool ValidMoney(decimal amount) =>
         amount > 0 && amount <= 9_999_999_999.99m && decimal.Round(amount, 2) == amount;
 }
@@ -40,7 +49,8 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
     [HttpGet("active-v11")]
     public async Task<ActivePromotionsDto> ActiveV11(CancellationToken ct)
     {
-        var today = PromotionRules.Today(clock);
+        var now = clock.GetUtcNow();
+        var today = PromotionRules.PakistanDate(now);
         var visible = await (
             from slot in db.PromotionSlots.AsNoTracking()
             join contact in db.Contacts.AsNoTracking()
@@ -59,7 +69,8 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
             eligible.Where(x => x.Placement == PromotionRules.Home).Select(x => x.Business)
                 .DistinctBy(x => x.ContactId).ToList(),
             eligible.Where(x => x.Placement == PromotionRules.FeaturedFor(x.Category))
-                .Select(x => x.Business.ContactId).Distinct().ToList());
+                .Select(x => x.Business.ContactId).Distinct().ToList(),
+            PromotionRules.HomeExpiry(now, today));
     }
 }
 
