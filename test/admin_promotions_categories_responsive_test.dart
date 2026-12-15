@@ -32,8 +32,10 @@ void main() {
     (tester) async {
       final repository = _Repository();
       addTearDown(repository.dispose);
-      await tester.binding.setSurfaceSize(const Size(320, 580));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.physicalSize = const Size(320, 580);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
         MaterialApp(
           builder: (context, child) => MediaQuery(
@@ -47,7 +49,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final open = find.text('Promotion categories');
-      await tester.ensureVisible(open);
+      await tester.scrollUntilVisible(open, 120);
       await tester.tap(open);
       await tester.pumpAndSettle();
 
