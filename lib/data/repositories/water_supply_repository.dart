@@ -1,4 +1,5 @@
 import '../../core/network/api_client.dart';
+import '../models/water_reminder_settings.dart';
 import '../models/water_supply_model.dart';
 
 class WaterSupplyRepository {
@@ -74,6 +75,19 @@ class WaterSupplyRepository {
       }
       rethrow;
     }
+  }
+
+  Future<WaterReminderSettings> fetchReminderSettings() async {
+    final decoded = await _api.get('/api/water-supply/reminder-settings');
+    return WaterReminderSettings.fromJson(Map<String, dynamic>.from(decoded as Map));
+  }
+
+  Future<void> saveReminderSettings(WaterReminderSettings settings) async {
+    await _api.put(
+      '/api/admin/water-supply/reminder-settings',
+      auth: true,
+      body: settings.toJson(),
+    );
   }
 
   /// Published month for residents, or null when nothing is published yet.
