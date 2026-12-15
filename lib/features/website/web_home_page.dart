@@ -1,3 +1,5 @@
+import '../community_services/community_services_scope.dart';
+import '../community_services/service_contact_card.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
@@ -41,6 +43,7 @@ class WebHomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final gym = CommunityServicesScope.section(context, 'gym');
     final tiles = <_ServiceTile>[
       _ServiceTile(
         title: 'Water Plant Timing',
@@ -79,14 +82,25 @@ class WebHomePage extends StatelessWidget {
         onOpen: () =>
             _open(context, const ContactsScreen(showBackButton: true)),
       ),
+      if (gym?.status != 'hidden')
       _ServiceTile(
         title: 'Gym Timing',
-        subtitle: 'Male and female session windows',
+        subtitle: gym?.status == 'temporarily_closed'
+            ? 'Temporarily closed' : 'Male and female session windows',
         icon: FontAwesomeIcons.dumbbell,
         accent: AppColors.gymPurple,
         onOpen: () =>
             _open(context, const GymTimingScreen(showBackButton: true)),
       ),
+      for (final section in CommunityServicesScope.custom(context))
+        _ServiceTile(
+          title: section.title,
+          subtitle: section.status == 'temporarily_closed'
+              ? 'Temporarily closed' : (section.hours ?? 'View service details'),
+          icon: FontAwesomeIcons.circleInfo,
+          accent: AppColors.primaryPurple,
+          onOpen: () => _open(context, CommunitySectionScreen(sectionKey: section.key)),
+        ),
       _ServiceTile(
         title: 'Official Updates',
         subtitle: 'Notices from community administration',

@@ -36,6 +36,7 @@ class CommunityContact {
   final String? description;
   final String? phoneNumber;
   final String? secondaryNumber;
+  final String? secondaryNumberLabel;
   final String? whatsAppNumber;
   final int sortOrder;
 
@@ -46,6 +47,7 @@ class CommunityContact {
     this.description,
     this.phoneNumber,
     this.secondaryNumber,
+    this.secondaryNumberLabel,
     this.whatsAppNumber,
     this.sortOrder = 0,
   });
@@ -58,6 +60,7 @@ class CommunityContact {
       description: json['description'] as String?,
       phoneNumber: json['phoneNumber'] as String?,
       secondaryNumber: json['secondaryNumber'] as String?,
+      secondaryNumberLabel: json['secondaryNumberLabel'] as String?,
       whatsAppNumber: json['whatsAppNumber'] as String?,
       sortOrder: (json['sortOrder'] as int?) ?? 0,
     );
@@ -69,6 +72,7 @@ class CommunityContact {
     'description': description,
     'phoneNumber': phoneNumber,
     'secondaryNumber': secondaryNumber,
+    'secondaryNumberLabel': secondaryNumberLabel,
     'whatsAppNumber': whatsAppNumber,
     'sortOrder': sortOrder,
   };

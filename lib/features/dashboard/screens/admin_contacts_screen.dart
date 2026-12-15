@@ -345,6 +345,7 @@ class _ContactFormState extends State<_ContactForm> {
   late final TextEditingController _phone;
   late final TextEditingController _whatsApp;
   late final TextEditingController _secondary;
+  late final TextEditingController _secondaryLabel;
   late final TextEditingController _sortOrder;
   String? _category;
   bool _saving = false;
@@ -359,6 +360,9 @@ class _ContactFormState extends State<_ContactForm> {
     _description = TextEditingController(text: c?.description ?? '');
     _phone = TextEditingController(text: c?.phoneNumber ?? '');
     _whatsApp = TextEditingController(text: c?.whatsAppNumber ?? '');
+    _secondaryLabel = TextEditingController(
+      text: c?.secondaryNumberLabel ?? '',
+    );
     _secondary = TextEditingController(text: c?.secondaryNumber ?? '');
     _sortOrder = TextEditingController(text: '${c?.sortOrder ?? 1}');
     final preferred = c?.category ?? widget.initialCategory;
@@ -376,6 +380,7 @@ class _ContactFormState extends State<_ContactForm> {
     _phone.dispose();
     _whatsApp.dispose();
     _secondary.dispose();
+    _secondaryLabel.dispose();
     _sortOrder.dispose();
     super.dispose();
   }
@@ -403,6 +408,7 @@ class _ContactFormState extends State<_ContactForm> {
       phoneNumber: _optional(_phone),
       whatsAppNumber: _optional(_whatsApp),
       secondaryNumber: _optional(_secondary),
+      secondaryNumberLabel: _optional(_secondaryLabel),
       sortOrder: int.parse(_sortOrder.text.trim()),
     );
     setState(() => _saving = true);
@@ -480,6 +486,16 @@ class _ContactFormState extends State<_ContactForm> {
               keyboardType: TextInputType.phone,
               decoration: _decoration('Second number (optional)'),
               validator: _validatePhone,
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _secondaryLabel,
+              enabled: !_saving,
+              maxLength: 40,
+              decoration: _decoration(
+                'Second number label (optional)',
+                hint: 'Office, after hours, etc.',
+              ),
             ),
             const SizedBox(height: 16),
             TextFormField(

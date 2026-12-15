@@ -1,3 +1,5 @@
+import '../community_services/community_services_scope.dart';
+import '../community_services/service_contact_card.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_assets.dart';
@@ -592,9 +594,11 @@ class HomeScreen extends StatelessWidget {
                       'Electricity Management',
                     ),
                   ),
+                  if (CommunityServicesScope.section(context, 'gym')?.status != 'hidden')
                   _buildQuickPill(
                     context,
-                    title: 'GYM Timing',
+                    title: CommunityServicesScope.section(context, 'gym')?.status == 'temporarily_closed'
+                        ? 'Gym · Closed' : 'GYM Timing',
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
@@ -604,6 +608,14 @@ class HomeScreen extends StatelessWidget {
                       );
                     },
                   ),
+                  for (final section in CommunityServicesScope.custom(context))
+                    _buildQuickPill(
+                      context,
+                      title: section.title,
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => CommunitySectionScreen(sectionKey: section.key),
+                      )),
+                    ),
                   _buildQuickPill(
                     context,
                     title: 'Waste Mgmt',

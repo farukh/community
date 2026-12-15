@@ -59,6 +59,38 @@ class _Promotions extends PromotionsRepository {
 }
 
 void main() {
+  testWidgets('ordinary contacts expose alternate call and WhatsApp actions', (
+    tester,
+  ) async {
+    final contacts = _Contacts();
+    contacts.contacts[0] = const CommunityContact(
+      id: 1,
+      category: 'Security',
+      name: 'Security Desk',
+      phoneNumber: '0300 0000000',
+      secondaryNumber: '051-1111111',
+      secondaryNumberLabel: 'night desk',
+      whatsAppNumber: '+923001234567',
+    );
+    final promotions = _Promotions();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ContactsScreen(
+          contactsRepository: contacts,
+          hospitalsRepository: _Hospitals(),
+          promotionsRepository: promotions,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Call: 0300 0000000'), findsOneWidget);
+    expect(find.text('Call night desk: 051-1111111'), findsOneWidget);
+    expect(find.text('WhatsApp'), findsOneWidget);
+    expect(find.text('Sponsored'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    promotions.dispose();
+  });
+
   testWidgets('only business directory placement is marked and ranked first', (
     tester,
   ) async {

@@ -1,3 +1,5 @@
+import '../community_services/community_services_scope.dart';
+import '../community_services/service_contact_card.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -35,7 +37,7 @@ class MoreScreen extends StatelessWidget {
     this.websiteLayout = false,
   });
 
-  List<MoreSectionItem> get _sections => const [
+  List<MoreSectionItem> _sections(BuildContext context) => [
         MoreSectionItem(
           title: 'Namaz Timing',
           icon: FontAwesomeIcons.moon,
@@ -46,11 +48,19 @@ class MoreScreen extends StatelessWidget {
           icon: FontAwesomeIcons.addressBook,
           destination: ContactsScreen(showBackButton: true),
         ),
+        if (CommunityServicesScope.section(context, 'gym')?.status != 'hidden')
         MoreSectionItem(
-          title: 'GYM Timing',
+          title: CommunityServicesScope.section(context, 'gym')?.status == 'temporarily_closed'
+              ? 'Gym · Closed' : 'GYM Timing',
           icon: FontAwesomeIcons.dumbbell,
           destination: GymTimingScreen(showBackButton: true),
         ),
+        for (final section in CommunityServicesScope.custom(context))
+          MoreSectionItem(
+            title: section.title,
+            icon: FontAwesomeIcons.circleInfo,
+            destination: CommunitySectionScreen(sectionKey: section.key),
+          ),
         MoreSectionItem(
           title: 'Official Updates',
           icon: FontAwesomeIcons.bullhorn,
@@ -75,7 +85,7 @@ class MoreScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sections = _sections;
+    final sections = _sections(context);
 
     if (websiteLayout) {
       return ColoredBox(

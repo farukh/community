@@ -1,3 +1,5 @@
+import '../community_services/community_services_scope.dart';
+import '../community_services/service_contact_card.dart';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
@@ -57,7 +59,7 @@ class WebsiteMoreLink {
   });
 }
 
-final List<WebsiteMoreLink> kWebsiteMoreLinks = [
+List<WebsiteMoreLink> websiteMoreLinks(BuildContext context) => [
   WebsiteMoreLink(
     label: 'Namaz Timing',
     icon: FontAwesomeIcons.moon,
@@ -68,11 +70,19 @@ final List<WebsiteMoreLink> kWebsiteMoreLinks = [
     icon: FontAwesomeIcons.addressBook,
     builder: (_) => const ContactsScreen(showBackButton: true),
   ),
+  if (CommunityServicesScope.section(context, 'gym')?.status != 'hidden')
   WebsiteMoreLink(
-    label: 'Gym Timing',
+    label: CommunityServicesScope.section(context, 'gym')?.status == 'temporarily_closed'
+        ? 'Gym · Closed' : 'Gym Timing',
     icon: FontAwesomeIcons.dumbbell,
     builder: (_) => const GymTimingScreen(showBackButton: true),
   ),
+  for (final section in CommunityServicesScope.custom(context))
+    WebsiteMoreLink(
+      label: section.title,
+      icon: FontAwesomeIcons.circleInfo,
+      builder: (_) => CommunitySectionScreen(sectionKey: section.key),
+    ),
   WebsiteMoreLink(
     label: 'Official Updates',
     icon: FontAwesomeIcons.bullhorn,

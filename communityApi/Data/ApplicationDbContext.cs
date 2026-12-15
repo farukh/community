@@ -42,6 +42,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<PromotionPayment> PromotionPayments => Set<PromotionPayment>();
 
     public DbSet<Hospital> Hospitals => Set<Hospital>();
+    public DbSet<CommunityServiceSection> CommunityServiceSections => Set<CommunityServiceSection>();
+    public DbSet<CommunityServiceContact> CommunityServiceContacts => Set<CommunityServiceContact>();
 
     public DbSet<NotificationTemplate> NotificationTemplates => Set<NotificationTemplate>();
 

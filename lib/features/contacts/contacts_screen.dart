@@ -11,6 +11,7 @@ import '../../data/repositories/hospitals_repository.dart';
 import '../../data/repositories/promotions_repository.dart';
 import '../../shared/widgets/async_state_views.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
+import '../community_services/contact_actions.dart';
 import '../promotions/whatsapp_button.dart';
 
 class ContactsScreen extends StatefulWidget {
@@ -124,11 +125,16 @@ class _ContactsScreenState extends State<ContactsScreen> {
       _contacts.where((c) => c.category == category).toList();
 
   Future<void> _openInMaps(Hospital hospital) async {
-    final opened = await launchUrl(
-      hospital.mapsUri,
-      mode: LaunchMode.externalApplication,
-    );
-    if (!opened && mounted) {
+    try {
+      if (await launchUrl(
+        hospital.mapsUri,
+        mode: LaunchMode.externalApplication,
+      ))
+        return;
+    } catch (_) {
+      // An external handler may be unavailable on the current device.
+    }
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not open Google Maps.')),
       );
@@ -351,10 +357,7 @@ class _EmergencyCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          if (contact.phoneNumber != null)
-            PlainPhoneText(contact.phoneNumber!, style: numberStyle),
-          if (contact.secondaryNumber != null)
-            PlainPhoneText(contact.secondaryNumber!, style: numberStyle),
+          _DirectoryContactActions(contact: contact),
           if (contact.phoneNumber == null && contact.secondaryNumber == null)
             Text(
               contact.description ?? 'Number coming soon',
@@ -454,10 +457,6 @@ class _ServiceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final numbers = [
-      contact.phoneNumber,
-      contact.secondaryNumber,
-    ].whereType<String>().toList();
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
@@ -490,16 +489,7 @@ class _ServiceRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                for (final number in numbers)
-                  PlainPhoneText(
-                    number,
-                    style: const TextStyle(
-                      color: AppColors.primaryPurple,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                if (sponsored) WhatsAppButton(number: contact.whatsAppNumber),
+                _DirectoryContactActions(contact: contact),
                 if (contact.description != null)
                   Text(
                     contact.description!,
@@ -538,7 +528,7 @@ class _HospitalsSection extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Tap a hospital to open its location in Google Maps.',
+          'Call a listed number or open directions in Google Maps.',
           style: TextStyle(color: AppColors.textMuted, fontSize: 13),
         ),
         const SizedBox(height: 12),
@@ -550,66 +540,50 @@ class _HospitalsSection extends StatelessWidget {
           )
         else
           for (final hospital in hospitals)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  onTap: () => onOpen(hospital),
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.borderCard),
+            Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.local_hospital_outlined),
+                      title: Text(hospital.name),
+                      subtitle: Text(hospital.address),
                     ),
-                    child: Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
                       children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: AppColors.lightPurpleBg,
-                            borderRadius: BorderRadius.circular(12),
+                        if (hospital.emergencyVerifiedOn != null)
+                          CallContactButton(
+                            number: hospital.emergencyNumber,
+                            label: 'Call Emergency',
+                            prominent: true,
                           ),
-                          child: const Icon(
-                            Icons.local_hospital_rounded,
-                            color: AppColors.primaryPurple,
-                          ),
+                        CallContactButton(
+                          number: hospital.receptionNumber,
+                          label: 'Call Reception',
                         ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                hospital.name,
-                                style: const TextStyle(
-                                  color: AppColors.textDark,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                hospital.address,
-                                style: const TextStyle(
-                                  color: AppColors.textMuted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
+                        CallContactButton(
+                          number: hospital.secondaryNumber,
+                          label:
+                              'Call ${hospital.secondaryNumberLabel ?? "other line"}',
                         ),
-                        const Icon(
-                          Icons.open_in_new_rounded,
-                          color: AppColors.primaryPurple,
-                          size: 20,
+                        TextButton.icon(
+                          onPressed: () => onOpen(hospital),
+                          icon: const Icon(Icons.directions_outlined),
+                          label: const Text('Directions'),
+                        ),
+                        WhatsAppButton(
+                          number: hospital.whatsAppNumber,
+                          label: 'WhatsApp (non-urgent)',
                         ),
                       ],
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -617,4 +591,26 @@ class _HospitalsSection extends StatelessWidget {
       ],
     );
   }
+}
+
+class _DirectoryContactActions extends StatelessWidget {
+  const _DirectoryContactActions({required this.contact});
+
+  final CommunityContact contact;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 6,
+    children: [
+      CallContactButton(number: contact.phoneNumber),
+      CallContactButton(
+        number: contact.secondaryNumber,
+        label: contact.secondaryNumberLabel == null
+            ? 'Call alternate'
+            : 'Call ${contact.secondaryNumberLabel}',
+      ),
+      WhatsAppButton(number: contact.whatsAppNumber),
+    ],
+  );
 }

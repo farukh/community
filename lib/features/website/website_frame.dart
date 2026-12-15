@@ -186,7 +186,7 @@ class _CompactHeader extends StatelessWidget {
             for (final tab in kWebsitePrimaryTabs)
               PopupMenuItem(value: tab.shellIndex, child: Text(tab.label)),
             const PopupMenuDivider(),
-            for (final link in kWebsiteMoreLinks)
+            for (final link in websiteMoreLinks(context))
               PopupMenuItem(value: link, child: Text(link.label)),
           ],
         ),
@@ -250,7 +250,7 @@ class _MoreMenu extends StatelessWidget {
         );
       },
       itemBuilder: (context) => [
-        for (final link in kWebsiteMoreLinks)
+        for (final link in websiteMoreLinks(context))
           PopupMenuItem(
             value: link,
             child: Row(

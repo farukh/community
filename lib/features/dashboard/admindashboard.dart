@@ -6,6 +6,7 @@ import '../../core/services/auth_service.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 import '../auth/admin_login.dart';
 import 'screens/admin_contacts_screen.dart';
+import 'screens/admin_community_services_screen.dart';
 import 'screens/admin_gym_screen.dart';
 import 'screens/admin_hospitals_screen.dart';
 import 'screens/admin_notifications_screen.dart';
@@ -125,6 +126,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
         _DashboardSection(
           title: 'Directory',
           tiles: [
+            _DashboardTileData(
+              icon: Icons.room_service_outlined,
+              label: 'Community Services',
+              subtitle: 'Shared contacts and section controls',
+              color: AppColors.primaryPurple,
+              onTap: () => _open(const AdminCommunityServicesScreen()),
+            ),
             _DashboardTileData(
               icon: Icons.contact_phone_outlined,
               label: 'Contacts',

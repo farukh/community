@@ -1,3 +1,5 @@
+import '../community_services/community_services_scope.dart';
+import '../community_services/service_contact_card.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -369,6 +371,7 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
 
   @override
   Widget build(BuildContext context) {
+    final maintenance = CommunityServicesScope.section(context, 'water_supply');
     final width = MediaQuery.sizeOf(context).width;
     final horizontal = width < 360
         ? 12.0
@@ -453,6 +456,8 @@ class _WaterSupplyScreenState extends State<WaterSupplyScreen>
                                   onSelectDate: _selectDate,
                                 ),
                                 const SizedBox(height: 12),
+                                if (maintenance != null && maintenance.status != 'hidden')
+                                  ServiceContactCard(title: 'Water Supply Maintenance', callLabel: 'Call Maintenance', contacts: maintenance.contacts),
                                 const _QuickNoteCard(),
                               ],
                             ),

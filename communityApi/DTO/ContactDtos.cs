@@ -11,7 +11,8 @@ public sealed record ContactDto(
     string? PhoneNumber,
     string? SecondaryNumber,
     int SortOrder,
-    string? WhatsAppNumber = null)
+    string? WhatsAppNumber = null,
+    string? SecondaryNumberLabel = null)
 {
     public static ContactDto From(Contact entity) =>
         new(
@@ -22,7 +23,8 @@ public sealed record ContactDto(
             entity.PhoneNumber,
             entity.SecondaryNumber,
             entity.SortOrder,
-            entity.WhatsAppNumber);
+            entity.WhatsAppNumber,
+            entity.SecondaryNumberLabel);
 }
 
 public sealed class SaveContactRequest
@@ -56,6 +58,16 @@ public sealed class SaveContactRequest
     private readonly string? _whatsAppNumber;
     private readonly bool _whatsAppSpecified;
 
+    [StringLength(40)]
+    public string? SecondaryNumberLabel
+    {
+        get => _secondaryNumberLabel;
+        init { _secondaryNumberLabel = value; _secondaryLabelSpecified = true; }
+    }
+
+    private readonly string? _secondaryNumberLabel;
+    private readonly bool _secondaryLabelSpecified;
+
     [Range(0, 1000)]
     public int SortOrder { get; init; }
 
@@ -66,6 +78,8 @@ public sealed class SaveContactRequest
         entity.Description = Normalize(Description);
         entity.PhoneNumber = Normalize(PhoneNumber);
         entity.SecondaryNumber = Normalize(SecondaryNumber);
+        if (_secondaryLabelSpecified || entity.SecondaryNumber is null)
+            entity.SecondaryNumberLabel = entity.SecondaryNumber is null ? null : Normalize(SecondaryNumberLabel);
         entity.SortOrder = SortOrder;
         if (_whatsAppSpecified) entity.WhatsAppNumber = Normalize(WhatsAppNumber);
     }
