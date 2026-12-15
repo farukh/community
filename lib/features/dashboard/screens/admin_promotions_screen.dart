@@ -265,75 +265,106 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
       final categories = await _repo.categories();
       if (!mounted) return;
       String? saving;
-      String? error;
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => StatefulBuilder(
-          builder: (ctx, update) => PopScope(
-            canPop: saving == null,
-            child: AlertDialog(
-              title: const Text('Promotion categories'),
-              content: SizedBox(
-                width: 420,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Turning a category off hides its promotions without cancelling bookings or payments.',
-                      ),
-                      if (error != null)
-                        Text(
-                          error!,
-                          style: TextStyle(
-                            color: Theme.of(ctx).colorScheme.error,
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => StatefulBuilder(
+            builder: (ctx, update) => PopScope(
+              canPop: saving == null,
+              child: Scaffold(
+                body: SafeArea(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 640),
+                      child: Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Promotion categories',
+                                    style: Theme.of(ctx).textTheme.titleLarge,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Close promotion categories',
+                                  onPressed: saving == null
+                                      ? () => Navigator.of(ctx).pop()
+                                      : null,
+                                  icon: const Icon(Icons.close),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      for (final row in categories)
-                        SwitchListTile(
-                          title: Text(row['name'] as String),
-                          subtitle: row['canEnable'] == true
-                              ? null
-                              : const Text('Essential service'),
-                          value: row['allowed'] == true,
-                          onChanged: saving != null || row['canEnable'] != true
-                              ? null
-                              : (enabled) async {
-                                  update(() {
-                                    saving = row['code'] as String;
-                                    error = null;
-                                  });
-                                  try {
-                                    await _repo.setCategory(
-                                      row['code'] as String,
-                                      enabled,
-                                    );
-                                    if (ctx.mounted)
-                                      update(() => row['allowed'] = enabled);
-                                  } catch (e) {
-                                    if (ctx.mounted)
-                                      update(
-                                        () => error = e is ApiException
-                                            ? e.message
-                                            : 'Could not update the category.',
-                                      );
-                                  } finally {
-                                    if (ctx.mounted)
-                                      update(() => saving = null);
-                                  }
-                                },
-                        ),
-                    ],
+                          const Divider(height: 1),
+                          Expanded(
+                            child: ListView.builder(
+                              key: const ValueKey('promotion-categories-list'),
+                              itemCount: categories.length + 1,
+                              itemBuilder: (context, index) {
+                                if (index == 0) {
+                                  return const Padding(
+                                    padding: EdgeInsets.all(16),
+                                    child: Text(
+                                      'Turning a category off hides its promotions without cancelling bookings or payments.',
+                                    ),
+                                  );
+                                }
+                                final row = categories[index - 1];
+                                final code = row['code'] as String;
+                                return SwitchListTile(
+                                  key: ValueKey('promotion-category-$code'),
+                                  title: Text(row['name'] as String),
+                                  subtitle: row['canEnable'] == true
+                                      ? null
+                                      : const Text('Essential service'),
+                                  value: row['allowed'] == true,
+                                  onChanged:
+                                      saving != null || row['canEnable'] != true
+                                      ? null
+                                      : (enabled) async {
+                                          update(() => saving = code);
+                                          try {
+                                            await _repo.setCategory(
+                                              code,
+                                              enabled,
+                                            );
+                                            if (ctx.mounted) {
+                                              update(
+                                                () => row['allowed'] = enabled,
+                                              );
+                                            }
+                                          } catch (e) {
+                                            if (ctx.mounted) {
+                                              ScaffoldMessenger.of(ctx)
+                                                  .showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        e is ApiException
+                                                            ? e.message
+                                                            : 'Could not update the category.',
+                                                      ),
+                                                    ),
+                                                  );
+                                            }
+                                          } finally {
+                                            if (ctx.mounted) {
+                                              update(() => saving = null);
+                                            }
+                                          }
+                                        },
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: saving != null ? null : () => Navigator.pop(ctx),
-                  child: const Text('Done'),
-                ),
-              ],
             ),
           ),
         ),

@@ -43,6 +43,17 @@
       padding: 0;
       background-color: #F5F3F8;
     }
+    /* A focused semantic input below 16px can make iOS zoom the entire
+       page, clipping Flutter routes even after the keyboard closes.
+       Keep the override local to WebKit's Flutter text controls. */
+    @supports (-webkit-touch-callout: none) {
+      flt-semantics-host input:not([type="hidden"]),
+      flt-semantics-host textarea,
+      flt-text-editing-host input.flt-text-editing,
+      flt-text-editing-host textarea.flt-text-editing {
+        font-size: max(16px, 1em);
+      }
+    }
     .nh-loading {
       position: fixed;
       inset: 0;
