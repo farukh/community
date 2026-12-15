@@ -62,7 +62,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final category = find.widgetWithText(OutlinedButton, 'Add category');
+      final category = find.text('Add category');
       await tester.ensureVisible(category);
       await tester.tap(category);
       await tester.pumpAndSettle();
