@@ -1,8 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../data/models/water_reminder_settings.dart';
 import '../../data/models/water_supply_model.dart';
 import '../../data/repositories/water_supply_repository.dart';
+import '../network/api_config.dart';
 import '../preferences/water_notification_prefs.dart';
 import 'local_notification_service.dart';
 import 'notification_ids.dart';
@@ -20,14 +25,6 @@ class WaterSupplyNotificationScheduler {
   final WaterSupplyRepository _repository;
   final WaterNotificationPrefs _prefs;
   final LocalNotificationService _notifications;
-
-  /// Evening reminder the day before (Pakistan / local).
-  static const int dayBeforeHour = 20;
-  static const int dayBeforeMinute = 0;
-
-  /// Morning reminder on supply day.
-  static const int supplyDayHour = 7;
-  static const int supplyDayMinute = 0;
 
   /// General reminder hour when no default sector is set.
   static const int generalHour = 10;
@@ -82,7 +79,9 @@ class WaterSupplyNotificationScheduler {
       retained.addAll(await _scheduleGeneralReminders());
     } else if (blockId != null) {
       final blockName = await _prefs.getDefaultBlockName() ?? 'Block $blockId';
+      final settingsFuture = _loadReminderSettings();
       final result = await _loadUpcomingSupplyDates(blockId);
+      final settings = await settingsFuture;
       // A new default selected while the API was loading gets its own refresh.
       if (blockId != await _prefs.getDefaultBlockId()) return;
       calendarUnavailable = result.unavailable;
@@ -94,6 +93,7 @@ class WaterSupplyNotificationScheduler {
             blockId: blockId,
             blockName: blockName,
             supplyDate: supplyDate,
+            settings: settings,
           ),
         );
       }
@@ -110,6 +110,34 @@ class WaterSupplyNotificationScheduler {
       if (calendarUnavailable && payload?['blockId'] == blockId) continue;
       await _notifications.cancel(notification.id);
     }
+  }
+
+  Future<WaterReminderSettings> _loadReminderSettings() async {
+    final key = 'waterReminderSettings:v1:${ApiConfig.baseUrl}';
+    WaterReminderSettings? fetched;
+    try {
+      fetched = await _repository.fetchReminderSettings().timeout(
+        const Duration(seconds: 5),
+      );
+    } catch (_) {
+      // Old servers, outages and malformed responses keep the last good settings.
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (fetched != null) {
+        await prefs.setString(key, jsonEncode(fetched.toJson()));
+      } else {
+        final cached = prefs.getString(key);
+        if (cached != null) {
+          return WaterReminderSettings.fromJson(
+            Map<String, dynamic>.from(jsonDecode(cached) as Map),
+          );
+        }
+      }
+    } catch (_) {
+      // Corrupt or unavailable storage is not a reason to skip scheduling.
+    }
+    return fetched ?? WaterReminderSettings.defaults;
   }
 
   Future<({List<DateTime> dates, bool unavailable})> _loadUpcomingSupplyDates(
@@ -155,6 +183,7 @@ class WaterSupplyNotificationScheduler {
     required String blockId,
     required String blockName,
     required DateTime supplyDate,
+    required WaterReminderSettings settings,
   }) async {
     final ids = <int>{};
     final dayBefore = DateTime(
@@ -164,13 +193,13 @@ class WaterSupplyNotificationScheduler {
     );
     final dayBeforeWhen = _notifications.atLocalDateTime(
       date: dayBefore,
-      hour: dayBeforeHour,
-      minute: dayBeforeMinute,
+      hour: settings.dayBeforeMinutes ~/ 60,
+      minute: settings.dayBeforeMinutes % 60,
     );
     final supplyWhen = _notifications.atLocalDateTime(
       date: supplyDate,
-      hour: supplyDayHour,
-      minute: supplyDayMinute,
+      hour: settings.supplyDayMinutes ~/ 60,
+      minute: settings.supplyDayMinutes % 60,
     );
 
     final now = tz.TZDateTime.now(tz.local);
@@ -191,8 +220,7 @@ class WaterSupplyNotificationScheduler {
       await _notifications.zonedSchedule(
         id: dayBeforeId,
         title: 'NeighborHub — Water Supply Reminder',
-        body:
-            'Pani kal supply hona hai ($blockName). Motor chalani hai? Apne sector ka schedule check karein.',
+        body: settings.dayBeforeMessage.replaceAll('{block}', blockName),
         when: dayBeforeWhen,
         payload: NotificationIds.payload(
           kind: NotificationIds.kindDayBefore,
@@ -211,8 +239,7 @@ class WaterSupplyNotificationScheduler {
       await _notifications.zonedSchedule(
         id: supplyId,
         title: 'NeighborHub — Water Supply Today',
-        body:
-            'Aaj aapke sector ($blockName) mein pani ki supply hai. Check karein ke supply aa gayi hai ya nahi.',
+        body: settings.supplyDayMessage.replaceAll('{block}', blockName),
         when: supplyWhen,
         payload: NotificationIds.payload(
           kind: NotificationIds.kindSupplyDay,
