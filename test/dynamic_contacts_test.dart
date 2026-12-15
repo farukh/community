@@ -8,6 +8,7 @@ import 'package:community/features/dashboard/screens/admin_contacts_screen.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _Contacts extends ContactsRepository {
   final categories = <ContactCategoryInfo>[
@@ -60,6 +61,8 @@ class _Promotions extends PromotionsRepository {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   testWidgets('emergency calls stay readable and numbers can be copied', (
     tester,
   ) async {
