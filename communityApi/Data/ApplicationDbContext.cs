@@ -27,6 +27,8 @@ public class ApplicationDbContext : DbContext
 
     public DbSet<WaterSupplyDayBlock> WaterSupplyDayBlocks => Set<WaterSupplyDayBlock>();
 
+    public DbSet<WaterReminderSettings> WaterReminderSettings => Set<WaterReminderSettings>();
+
     public DbSet<PrayerTime> PrayerTimes => Set<PrayerTime>();
 
     public DbSet<ShuttleRoute> ShuttleRoutes => Set<ShuttleRoute>();
@@ -61,6 +63,13 @@ public class ApplicationDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<WaterReminderSettings>(entity =>
+        {
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.DayBeforeMessage).HasMaxLength(Community.Api.Models.WaterSupply.WaterReminderSettings.MaxMessageLength);
+            entity.Property(x => x.SupplyDayMessage).HasMaxLength(Community.Api.Models.WaterSupply.WaterReminderSettings.MaxMessageLength);
+        });
+
 
         modelBuilder.Entity<Promotion>(entity =>
         {
