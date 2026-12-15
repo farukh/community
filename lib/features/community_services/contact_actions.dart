@@ -17,11 +17,13 @@ class CallContactButton extends StatelessWidget {
     required this.number,
     this.label = 'Call',
     this.prominent = false,
+    this.style,
   });
 
   final String? number;
   final String label;
   final bool prominent;
+  final ButtonStyle? style;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +49,17 @@ class CallContactButton extends StatelessWidget {
     final text = Text('$label: ${number!.trim()}');
     const icon = Icon(Icons.call_outlined);
     return prominent
-        ? FilledButton.icon(onPressed: open, icon: icon, label: text)
-        : OutlinedButton.icon(onPressed: open, icon: icon, label: text);
+        ? FilledButton.icon(
+            onPressed: open,
+            icon: icon,
+            label: text,
+            style: style,
+          )
+        : OutlinedButton.icon(
+            onPressed: open,
+            icon: icon,
+            label: text,
+            style: style,
+          );
   }
 }

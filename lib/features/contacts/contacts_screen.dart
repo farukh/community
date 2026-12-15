@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/app_assets.dart';
@@ -167,7 +168,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'Essential community services and emergency responders.\nLong-press a number to copy it.',
+                'Call a community service or emergency contact. Use the copy button to save an emergency number.',
                 style: TextStyle(
                   color: AppColors.textMuted,
                   fontSize: 13,
@@ -208,11 +209,7 @@ class _ContactsScreenState extends State<ContactsScreen> {
     );
 
     return [
-      for (var i = 0; i < emergency.length; i++)
-        _EmergencyCard(
-          contact: emergency[i],
-          style: _emergencyStyles[i % _emergencyStyles.length],
-        ),
+      for (final contact in emergency) _EmergencyCard(contact: contact),
       if (emergency.isNotEmpty) const SizedBox(height: 16),
       if (security.isNotEmpty)
         _DirectorySection(
@@ -242,48 +239,20 @@ class _ContactsScreenState extends State<ContactsScreen> {
   }
 }
 
-class _EmergencyStyle {
-  final Gradient? gradient;
-  final Color? background;
-  final Color textColor;
-
-  const _EmergencyStyle({
-    this.gradient,
-    this.background,
-    this.textColor = Colors.white,
-  });
-}
-
-const List<_EmergencyStyle> _emergencyStyles = [
-  _EmergencyStyle(
-    gradient: LinearGradient(
-      colors: [AppColors.fireDarkRed, AppColors.fireLightRed],
-    ),
-  ),
-  _EmergencyStyle(background: AppColors.primaryPurple),
-  _EmergencyStyle(
-    gradient: LinearGradient(colors: [Color(0xFF2C3436), Color(0xFF747C7E)]),
-  ),
-  _EmergencyStyle(
-    gradient: LinearGradient(
-      colors: [AppColors.fireDarkRed, AppColors.fireLightRed],
-    ),
-  ),
-  _EmergencyStyle(background: Color(0xFFDEED3A), textColor: AppColors.textDark),
-  _EmergencyStyle(background: AppColors.primaryPurple),
-];
-
-String _badgeFor(String name) {
+IconData _emergencyIconFor(String name) {
   final lower = name.toLowerCase();
   if (lower.contains('medical') ||
       lower.contains('hospital') ||
       lower.contains('ambulance')) {
-    return AppAssets.medicalIcon;
+    return Icons.medical_services_outlined;
   }
-  if (lower.contains('police') || lower.contains('security')) {
-    return AppAssets.policeIcon;
+  if (lower.contains('police') ||
+      lower.contains('security') ||
+      lower.contains('qrf')) {
+    return Icons.shield_outlined;
   }
-  return AppAssets.fireIcon;
+  if (lower.contains('fire')) return Icons.local_fire_department_outlined;
+  return Icons.emergency_outlined;
 }
 
 String _serviceIconFor(CommunityContact contact) {
@@ -305,66 +274,127 @@ String _serviceIconFor(CommunityContact contact) {
 }
 
 class _EmergencyCard extends StatelessWidget {
-  final CommunityContact contact;
-  final _EmergencyStyle style;
+  const _EmergencyCard({required this.contact});
 
-  const _EmergencyCard({required this.contact, required this.style});
+  final CommunityContact contact;
 
   @override
   Widget build(BuildContext context) {
-    final numberStyle = TextStyle(
-      color: style.textColor,
-      fontSize: 15,
-      fontWeight: FontWeight.bold,
-      height: 1.4,
-    );
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: style.gradient,
-        color: style.background,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(20),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
+    final hasPrimary = phoneCallUri(contact.phoneNumber) != null;
+    final hasSecondary = phoneCallUri(contact.secondaryNumber) != null;
+    const ink = Color(0xFF172433);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFFE1E7ED)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  contact.name,
-                  style: TextStyle(
-                    color: style.textColor,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(_emergencyIconFor(contact.name), color: ink),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    contact.name,
+                    style: const TextStyle(
+                      color: ink,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-              ),
-              Image.asset(
-                _badgeFor(contact.name),
-                width: 28,
-                height: 28,
-                fit: BoxFit.contain,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          _DirectoryContactActions(contact: contact),
-          if (contact.phoneNumber == null && contact.secondaryNumber == null)
-            Text(
-              contact.description ?? 'Number coming soon',
-              style: numberStyle,
+              ],
             ),
-        ],
+            const SizedBox(height: 8),
+            if (hasPrimary)
+              _EmergencyNumberRow(number: contact.phoneNumber!, label: 'Call'),
+            if (hasPrimary && hasSecondary) const SizedBox(height: 4),
+            if (hasSecondary)
+              _EmergencyNumberRow(
+                number: contact.secondaryNumber!,
+                label: contact.secondaryNumberLabel == null
+                    ? 'Call alternate'
+                    : 'Call ${contact.secondaryNumberLabel}',
+              ),
+            if (!hasPrimary && !hasSecondary)
+              Text(
+                contact.description ?? 'Number coming soon',
+                style: const TextStyle(color: ink),
+              ),
+            WhatsAppButton(number: contact.whatsAppNumber),
+          ],
+        ),
       ),
+    );
+  }
+}
+
+class _EmergencyNumberRow extends StatelessWidget {
+  const _EmergencyNumberRow({required this.number, required this.label});
+
+  final String number;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    const ink = Color(0xFF16324C);
+    return Row(
+      children: [
+        Expanded(
+          child: CallContactButton(
+            number: number,
+            label: label,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: ink,
+              backgroundColor: const Color(0xFFF1F6FC),
+              side: const BorderSide(color: Color(0xFF60758A)),
+              minimumSize: const Size(0, 48),
+              visualDensity: VisualDensity.standard,
+              alignment: Alignment.centerLeft,
+              textStyle: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: 'Copy ${number.trim()}',
+          color: ink,
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          visualDensity: VisualDensity.standard,
+          icon: const Icon(Icons.copy_outlined),
+          onPressed: () async {
+            var copied = false;
+            try {
+              await Clipboard.setData(ClipboardData(text: number.trim()));
+              copied = true;
+            } catch (_) {
+              // A restricted browser may not permit clipboard access.
+            }
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    copied
+                        ? 'Number copied.'
+                        : 'Could not copy ${number.trim()}.',
+                  ),
+                ),
+              );
+            }
+          },
+        ),
+      ],
     );
   }
 }

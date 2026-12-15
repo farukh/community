@@ -6,6 +6,7 @@ import 'package:community/features/contacts/contacts_screen.dart';
 import 'package:community/data/repositories/promotions_repository.dart';
 import 'package:community/features/dashboard/screens/admin_contacts_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Contacts extends ContactsRepository {
@@ -59,6 +60,66 @@ class _Promotions extends PromotionsRepository {
 }
 
 void main() {
+  testWidgets('emergency calls stay readable and numbers can be copied', (
+    tester,
+  ) async {
+    final contacts = _Contacts();
+    contacts.contacts.add(
+      const CommunityContact(
+        id: 2,
+        category: ContactCategory.emergency,
+        name: 'QRF',
+        phoneNumber: '051-1234567',
+        secondaryNumber: '051-7654321',
+      ),
+    );
+    final promotions = _Promotions();
+    String? copied;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ContactsScreen(
+          contactsRepository: contacts,
+          hospitalsRepository: _Hospitals(),
+          promotionsRepository: promotions,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final call = find.widgetWithText(OutlinedButton, 'Call: 051-1234567');
+    expect(call, findsOneWidget);
+    expect(find.text('Call alternate: 051-7654321'), findsOneWidget);
+    expect(find.byIcon(Icons.shield_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.local_fire_department_outlined), findsNothing);
+    final style = tester.widget<OutlinedButton>(call).style!;
+    final foreground = style.foregroundColor!.resolve({})!.computeLuminance();
+    final background = style.backgroundColor!.resolve({})!.computeLuminance();
+    expect((background + 0.05) / (foreground + 0.05), greaterThan(7));
+    expect(tester.getSize(call).height, greaterThanOrEqualTo(48));
+
+    final copy = find.byTooltip('Copy 051-7654321');
+    expect(tester.getSize(copy).height, greaterThanOrEqualTo(48));
+    await tester.ensureVisible(copy);
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(copied, '051-7654321');
+    expect(find.text('Number copied.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    promotions.dispose();
+  });
+
   testWidgets('ordinary contacts expose alternate call and WhatsApp actions', (
     tester,
   ) async {

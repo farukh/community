@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import '../../core/constants/app_assets.dart';
 import '../../core/constants/app_colors.dart';
@@ -177,9 +176,8 @@ class _CompactHeader extends StatelessWidget {
               return;
             }
             if (value is WebsiteMoreLink) {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: value.builder),
-              );
+              Navigator.of(context)
+                  .push(MaterialPageRoute(builder: value.builder));
             }
           },
           itemBuilder: (context) => [
@@ -211,10 +209,12 @@ class _NavChip extends StatelessWidget {
     return TextButton(
       onPressed: onTap,
       style: TextButton.styleFrom(
-        foregroundColor:
-            selected ? AppColors.primaryPurple : AppColors.textMuted,
-        backgroundColor:
-            selected ? AppColors.lightPurpleBg : Colors.transparent,
+        foregroundColor: selected
+            ? AppColors.primaryPurple
+            : AppColors.textMuted,
+        backgroundColor: selected
+            ? AppColors.lightPurpleBg
+            : Colors.transparent,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
@@ -233,10 +233,7 @@ class _MoreMenu extends StatelessWidget {
   final bool selected;
   final VoidCallback onOpenMoreTab;
 
-  const _MoreMenu({
-    required this.selected,
-    required this.onOpenMoreTab,
-  });
+  const _MoreMenu({required this.selected, required this.onOpenMoreTab});
 
   @override
   Widget build(BuildContext context) {
@@ -245,9 +242,7 @@ class _MoreMenu extends StatelessWidget {
       offset: const Offset(0, 40),
       onOpened: onOpenMoreTab,
       onSelected: (link) {
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: link.builder),
-        );
+        Navigator.of(context).push(MaterialPageRoute(builder: link.builder));
       },
       itemBuilder: (context) => [
         for (final link in websiteMoreLinks(context))
@@ -255,7 +250,7 @@ class _MoreMenu extends StatelessWidget {
             value: link,
             child: Row(
               children: [
-                FaIcon(link.icon, size: 14, color: AppColors.primaryPurple),
+                Icon(link.icon, size: 14, color: AppColors.primaryPurple),
                 const SizedBox(width: 12),
                 Text(link.label),
               ],
@@ -279,47 +274,53 @@ class WebsiteFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
+    final compact = LayoutBreakpoints.widthOf(context) < 600;
+    return Material(
       color: const Color(0xFF1F1630),
-      padding: EdgeInsets.symmetric(
-        horizontal: LayoutBreakpoints.pagePadding(
-          LayoutBreakpoints.widthOf(context),
-        ),
-        vertical: LayoutBreakpoints.widthOf(context) < 600 ? 14 : 18,
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: LayoutBreakpoints.contentMaxWidth(context),
+      child: SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: LayoutBreakpoints.pagePadding(
+              LayoutBreakpoints.widthOf(context),
+            ),
+            vertical: compact ? 4 : 8,
           ),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 8,
-            children: [
-              Text(
-                '© ${DateTime.now().year} ${AppStrings.appName} — ${AppStrings.appTagline}',
-                style: const TextStyle(
-                  color: Color(0xFFD4CCE0),
-                  fontSize: 13,
-                ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: LayoutBreakpoints.contentMaxWidth(context),
               ),
-              TextButton(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const PrivacyPolicyScreen(showBackButton: true),
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 16,
+                runSpacing: 8,
+                children: [
+                  Text(
+                    '© ${DateTime.now().year} ${AppStrings.appName}',
+                    style: const TextStyle(
+                      color: Color(0xFFD4CCE0),
+                      fontSize: 13,
+                      decoration: TextDecoration.none,
                     ),
-                  );
-                },
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFE9D5FF),
-                ),
-                child: const Text('Privacy Policy'),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              const PrivacyPolicyScreen(showBackButton: true),
+                        ),
+                      );
+                    },
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFE9D5FF),
+                    ),
+                    child: const Text('Privacy Policy'),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
