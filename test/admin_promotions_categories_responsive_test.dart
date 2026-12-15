@@ -49,8 +49,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final open = find.text('Promotion categories');
-      await tester.scrollUntilVisible(open, 120);
-      await tester.tap(open);
+      await tester.scrollUntilVisible(open.hitTestable(), 140);
+      await tester.tap(open.hitTestable());
       await tester.pumpAndSettle();
 
       final close = find.byTooltip('Close promotion categories');
@@ -64,7 +64,7 @@ void main() {
       );
       final last = find.byKey(const ValueKey('promotion-category-c19'));
       await tester.scrollUntilVisible(
-        last,
+        last.hitTestable(),
         180,
         maxScrolls: 40,
         scrollable: scrollable,
@@ -72,7 +72,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(close.hitTestable(), findsOneWidget);
       expect(last.hitTestable(), findsOneWidget);
-      await tester.tap(last);
+      await tester.tap(last.hitTestable());
       await tester.pumpAndSettle();
       expect(repository.changes, [('c19', false)]);
       expect(tester.takeException(), isNull);
