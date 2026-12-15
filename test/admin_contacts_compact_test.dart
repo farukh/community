@@ -63,7 +63,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final category = find.text('Add category');
-      await tester.ensureVisible(category);
+      await tester.scrollUntilVisible(category, 120);
       await tester.tap(category);
       await tester.pumpAndSettle();
       final close = find.byTooltip('Close add category');
