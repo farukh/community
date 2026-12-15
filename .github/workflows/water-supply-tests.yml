@@ -22,6 +22,16 @@ jobs:
         run: |
           dotnet --list-sdks | grep '^10\.'
           dotnet test communityApi.Tests/communityApi.Tests.csproj --configuration Release
+      - name: Package guarded snhub API
+        run: |
+          dotnet publish communityApi/communityApi.csproj -c Release -p:NeighborHubStaging=true -o "$RUNNER_TEMP/snhub-api"
+          cd "$RUNNER_TEMP/snhub-api"
+          zip "$RUNNER_TEMP/snhub-api.zip" communityApi.dll
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: snhub-api-dll-only
+          path: ${{ runner.temp }}/snhub-api.zip
+          if-no-files-found: error
   sql-server:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -76,3 +86,18 @@ jobs:
         run: |
           flutter --version
           flutter test
+      - name: Package snhub web
+        run: |
+          flutter build web --release --base-href /web/ --dart-define=NEIGHBORHUB_ENV=staging
+          grep -qF "https://snhub.runasp.net" build/web/main.dart.js
+          if grep -Eq 'https://(nhub\.runasp\.net|usama498\.bsite\.net)' build/web/main.dart.js; then
+            echo "Staging bundle contains a non-staging backend"
+            exit 1
+          fi
+          cd build/web
+          zip -qr "$RUNNER_TEMP/snhub-web.zip" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: snhub-web
+          path: ${{ runner.temp }}/snhub-web.zip
+          if-no-files-found: error

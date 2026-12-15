@@ -1,5 +1,7 @@
+import '../community_services/community_services_scope.dart';
+import '../community_services/service_contact_card.dart';
+
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../core/constants/app_colors.dart';
@@ -15,7 +17,7 @@ import '../updates/notification_inbox_screen.dart';
 
 class MoreSectionItem {
   final String title;
-  final FaIconData icon;
+  final IconData icon;
   final Widget destination;
 
   const MoreSectionItem({
@@ -35,47 +37,58 @@ class MoreScreen extends StatelessWidget {
     this.websiteLayout = false,
   });
 
-  List<MoreSectionItem> get _sections => const [
-        MoreSectionItem(
-          title: 'Namaz Timing',
-          icon: FontAwesomeIcons.moon,
-          destination: PrayerTimesScreen(showBackButton: true),
-        ),
-        MoreSectionItem(
-          title: 'Contacts',
-          icon: FontAwesomeIcons.addressBook,
-          destination: ContactsScreen(showBackButton: true),
-        ),
-        MoreSectionItem(
-          title: 'GYM Timing',
-          icon: FontAwesomeIcons.dumbbell,
-          destination: GymTimingScreen(showBackButton: true),
-        ),
-        MoreSectionItem(
-          title: 'Official Updates',
-          icon: FontAwesomeIcons.bullhorn,
-          destination: NotificationInboxScreen(showBackButton: true),
-        ),
-        MoreSectionItem(
-          title: 'Help & Support',
-          icon: FontAwesomeIcons.circleQuestion,
-          destination: HelpScreen(showBackButton: true),
-        ),
-        MoreSectionItem(
-          title: 'Privacy Policy',
-          icon: FontAwesomeIcons.shieldHalved,
-          destination: PrivacyPolicyScreen(showBackButton: true),
-        ),
-        MoreSectionItem(
-          title: 'Admin Login',
-          icon: FontAwesomeIcons.userShield,
-          destination: AdminLoginScreen(),
-        ),
-      ];
+  List<MoreSectionItem> _sections(BuildContext context) => [
+    MoreSectionItem(
+      title: 'Namaz Timing',
+      icon: Icons.nights_stay_outlined,
+      destination: PrayerTimesScreen(showBackButton: true),
+    ),
+    MoreSectionItem(
+      title: 'Contacts',
+      icon: Icons.contacts_outlined,
+      destination: ContactsScreen(showBackButton: true),
+    ),
+    if (CommunityServicesScope.section(context, 'gym')?.status != 'hidden')
+      MoreSectionItem(
+        title:
+            CommunityServicesScope.section(context, 'gym')?.status ==
+                'temporarily_closed'
+            ? 'Gym · Closed'
+            : 'GYM Timing',
+        icon: Icons.fitness_center,
+        destination: GymTimingScreen(showBackButton: true),
+      ),
+    for (final section in CommunityServicesScope.custom(context))
+      MoreSectionItem(
+        title: section.title,
+        icon: Icons.info_outline,
+        destination: CommunitySectionScreen(sectionKey: section.key),
+      ),
+    MoreSectionItem(
+      title: 'Official Updates',
+      icon: Icons.campaign_outlined,
+      destination: NotificationInboxScreen(showBackButton: true),
+    ),
+    MoreSectionItem(
+      title: 'Help & Support',
+      icon: Icons.help_outline,
+      destination: HelpScreen(showBackButton: true),
+    ),
+    MoreSectionItem(
+      title: 'Privacy Policy',
+      icon: Icons.shield_outlined,
+      destination: PrivacyPolicyScreen(showBackButton: true),
+    ),
+    MoreSectionItem(
+      title: 'Admin Login',
+      icon: Icons.admin_panel_settings_outlined,
+      destination: AdminLoginScreen(),
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final sections = _sections;
+    final sections = _sections(context);
 
     if (websiteLayout) {
       return ColoredBox(
@@ -150,9 +163,8 @@ class MoreScreen extends StatelessWidget {
           final item = sections[index];
           return InkWell(
             onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => item.destination),
-              );
+              Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => item.destination));
             },
             borderRadius: BorderRadius.circular(16),
             child: Container(
@@ -178,7 +190,7 @@ class MoreScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     alignment: Alignment.center,
-                    child: FaIcon(
+                    child: Icon(
                       item.icon,
                       size: 22,
                       color: AppColors.brandMagenta,
@@ -231,7 +243,9 @@ class _AppBuildLabelState extends State<AppBuildLabel> {
         }
         final info = snapshot.data;
         // A blocked/missing version.json on web must not show a stale value.
-        final label = info == null || info.version.trim().isEmpty ||
+        final label =
+            info == null ||
+                info.version.trim().isEmpty ||
                 info.buildNumber.trim().isEmpty
             ? 'App version unavailable'
             : 'Version ${info.version} (build ${info.buildNumber})';
@@ -268,7 +282,7 @@ class _MoreTile extends StatelessWidget {
           ),
           child: Row(
             children: [
-              FaIcon(item.icon, size: 18, color: AppColors.primaryPurple),
+              Icon(item.icon, size: 18, color: AppColors.primaryPurple),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(

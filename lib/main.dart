@@ -10,6 +10,7 @@ import 'core/network/api_config.dart';
 import 'core/notifications/notification_bootstrap.dart';
 import 'core/theme/app_theme.dart';
 import 'core/web/web_app_shell.dart';
+import 'features/community_services/community_services_scope.dart';
 import 'features/splash/splash_screen.dart';
 
 Future<void> main() async {
@@ -82,7 +83,7 @@ class _CommunityHubAppState extends State<CommunityHubApp>
       theme: AppTheme.lightTheme,
       builder: (context, child) {
         final content = child ?? const SizedBox.shrink();
-        return WebAppShell(child: content);
+        return CommunityServicesScope(child: WebAppShell(child: content));
       },
       home: const SplashScreen(),
     );

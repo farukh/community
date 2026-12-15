@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class WhatsAppButton extends StatelessWidget {
-  const WhatsAppButton({super.key, required this.number});
+  const WhatsAppButton({
+    super.key,
+    required this.number,
+    this.label = 'WhatsApp',
+  });
   final String? number;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -13,7 +18,7 @@ class WhatsAppButton extends StatelessWidget {
     }
     return TextButton.icon(
       icon: const Icon(Icons.chat_outlined),
-      label: const Text('WhatsApp'),
+      label: Text(label),
       onPressed: () async {
         var opened = false;
         try {

@@ -1,3 +1,6 @@
+import '../community_services/community_services_scope.dart';
+import '../community_services/service_contact_card.dart';
+import '../community_services/contact_actions.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/constants/app_assets.dart';
@@ -8,6 +11,8 @@ import '../../data/models/contact_model.dart';
 import '../../data/models/shuttle_route_model.dart';
 import '../../data/repositories/contacts_repository.dart';
 import '../../data/repositories/shuttle_repository.dart';
+import '../../data/repositories/promotions_repository.dart';
+import '../promotions/whatsapp_button.dart';
 import '../../shared/widgets/async_state_views.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 
@@ -120,6 +125,8 @@ class _ShuttleServiceScreenState extends State<ShuttleServiceScreen> {
   @override
   Widget build(BuildContext context) {
     final website = LayoutBreakpoints.useWebsiteLayout(context);
+    final shuttle = CommunityServicesScope.section(context, 'shuttle');
+    final rides = CommunityServicesScope.section(context, 'local_rides');
     return Scaffold(
       backgroundColor: AppColors.backgroundWhite,
       appBar: buildHeaderTopAppBar(context, showBackButton: widget.showBackButton),
@@ -158,6 +165,30 @@ class _ShuttleServiceScreenState extends State<ShuttleServiceScreen> {
               _buildHeading(),
               const SizedBox(height: 24),
               ..._buildContent(),
+              const SizedBox(height: 12),
+              if (shuttle != null && shuttle.contacts.isNotEmpty)
+                ServiceContactCard(
+                  title: 'Shuttle Support',
+                  callLabel: 'Call Shuttle / Maintenance',
+                  contacts: shuttle.contacts,
+                )
+              else if (shuttle?.status != 'hidden')
+                for (final contact in _supportContacts)
+                  if (phoneCallUri(contact.phoneNumber) != null)
+                    _SupportCard(contact: contact),
+              if (rides != null && rides.status == 'open')
+                ServiceContactCard(
+                  title: 'Local Ride Options',
+                  description: 'Independent ride options, not part of the community shuttle.',
+                  contacts: rides.contacts,
+                ),
+              if (rides != null && rides.status == 'open' &&
+                  rides.featuredCategoryCode != null)
+                _SponsoredRides(
+                  key: ValueKey(rides.featuredCategoryCode),
+                  category: rides.featuredCategoryCode!,
+                ),
+              const SizedBox(height: 24),
             ],
           ),
         ),
@@ -265,16 +296,11 @@ class _ShuttleServiceScreenState extends State<ShuttleServiceScreen> {
             ),
             ],
             const SizedBox(height: 24),
-            if (_supportContacts.isNotEmpty) ...[
-              _SupportCard(contact: _supportContacts.first),
-              const SizedBox(height: 16),
-            ],
             const _TravelNoticeCard(),
             if (route.departures.isNotEmpty) ...[
               const SizedBox(height: 16),
               _RouteSummaryCard(route: route),
             ],
-            const SizedBox(height: 40),
     ];
   }
 
@@ -523,47 +549,16 @@ class _SupportCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final number = contact.phoneNumber;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-      decoration: BoxDecoration(
-        color: AppColors.lightPinkPill,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: Image.asset(AppAssets.needHelp, width: 44, height: 42),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Need a ride update? Contact ${contact.name}.',
-                  style: const TextStyle(
-                    color: AppColors.brandMagenta,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (number != null) ...[
-                  const SizedBox(height: 4),
-                  PlainPhoneText(
-                    number,
-                    style: const TextStyle(
-                      color: AppColors.brandMagenta,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(contact.name, style: Theme.of(context).textTheme.titleMedium),
+            CallContactButton(number: contact.phoneNumber, label: 'Call Shuttle / Maintenance'),
+          ],
+        ),
       ),
     );
   }
@@ -688,4 +683,76 @@ class _RouteSummaryCard extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Show only paid directory entries in the category selected by an admin.
+/// This is separate from the official shuttle and independent ride contacts.
+class _SponsoredRides extends StatefulWidget {
+  const _SponsoredRides({super.key, required this.category});
+  final String category;
+
+  @override
+  State<_SponsoredRides> createState() => _SponsoredRidesState();
+}
+
+class _SponsoredRidesState extends State<_SponsoredRides> {
+  final _api = ApiClient();
+  late Future<List<CommunityContact>> _contacts;
+
+  @override
+  void initState() {
+    super.initState();
+    _contacts = _load();
+  }
+
+  Future<List<CommunityContact>> _load() async {
+    try {
+      final placement = await PromotionsRepository(api: _api).active();
+      if (placement.featured.isEmpty || !mounted) return const [];
+      final eligible = await ContactsRepository(client: _api)
+          .fetchContacts(category: widget.category);
+      return eligible.where((contact) => placement.featured.contains(contact.id)).toList();
+    } on ApiException {
+      return const [];
+    }
+  }
+
+  @override
+  void dispose() {
+    _api.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<CommunityContact>>(
+    future: _contacts,
+    builder: (context, snapshot) {
+      final contacts = snapshot.data ?? const [];
+      if (contacts.isEmpty) return const SizedBox.shrink();
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Sponsored local rides', style: Theme.of(context).textTheme.titleMedium),
+              const Text('Paid listings, not part of the community shuttle.'),
+              for (final contact in contacts) ...[
+                const Divider(),
+                Text(contact.name),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    CallContactButton(number: contact.phoneNumber),
+                    WhatsAppButton(number: contact.whatsAppNumber),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }

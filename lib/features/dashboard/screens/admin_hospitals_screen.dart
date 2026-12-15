@@ -6,6 +6,7 @@ import '../../../data/models/hospital_model.dart';
 import '../../../data/repositories/hospitals_repository.dart';
 import '../../../shared/widgets/async_state_views.dart';
 import '../admin_common.dart';
+import '../../community_services/contact_actions.dart';
 
 class AdminHospitalsScreen extends StatefulWidget {
   const AdminHospitalsScreen({super.key});
@@ -67,7 +68,10 @@ class _AdminHospitalsScreenState extends State<AdminHospitalsScreen> {
     try {
       await _repository.delete(hospital.id);
       if (!mounted) return;
-      setState(() => _hospitals = _hospitals.where((h) => h.id != hospital.id).toList());
+      setState(
+        () =>
+            _hospitals = _hospitals.where((h) => h.id != hospital.id).toList(),
+      );
       showAdminSuccess(context, '${hospital.name} deleted.');
     } catch (e) {
       if (mounted) handleAdminError(context, e);
@@ -110,7 +114,8 @@ class _AdminHospitalsScreenState extends State<AdminHospitalsScreen> {
           const AdminHeaderCard(
             icon: Icons.local_hospital_outlined,
             title: 'Hospital Locations',
-            subtitle: 'Residents tap a hospital to open these coordinates in Google Maps.',
+            subtitle:
+                'Manage directions and verified hospital contact options.',
           ),
           if (_hospitals.isEmpty)
             const EmptyStateView(
@@ -122,11 +127,22 @@ class _AdminHospitalsScreenState extends State<AdminHospitalsScreen> {
             Card(
               color: Colors.white,
               margin: const EdgeInsets.only(bottom: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
               child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                leading: const Icon(Icons.local_hospital_rounded, color: adminPrimary),
-                title: Text(hospital.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                leading: const Icon(
+                  Icons.local_hospital_rounded,
+                  color: adminPrimary,
+                ),
+                title: Text(
+                  hospital.name,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
                 subtitle: Text(
                   '${hospital.address}\n'
                   '${hospital.latitude.toStringAsFixed(5)}, ${hospital.longitude.toStringAsFixed(5)}',
@@ -141,7 +157,10 @@ class _AdminHospitalsScreenState extends State<AdminHospitalsScreen> {
                       )
                     : IconButton(
                         tooltip: 'Delete',
-                        icon: Icon(Icons.delete_outline, color: Colors.red.shade700),
+                        icon: Icon(
+                          Icons.delete_outline,
+                          color: Colors.red.shade700,
+                        ),
                         onPressed: () => _delete(hospital),
                       ),
               ),
@@ -174,6 +193,12 @@ class _HospitalFormState extends State<_HospitalForm> {
   late final TextEditingController _latitude;
   late final TextEditingController _longitude;
   late final TextEditingController _sortOrder;
+  late final TextEditingController _receptionNumber;
+  late final TextEditingController _emergencyNumber;
+  late final TextEditingController _emergencyVerifiedOn;
+  late final TextEditingController _secondaryNumber;
+  late final TextEditingController _secondaryNumberLabel;
+  late final TextEditingController _whatsAppNumber;
   bool _saving = false;
 
   bool get _isEdit => widget.hospital != null;
@@ -186,7 +211,19 @@ class _HospitalFormState extends State<_HospitalForm> {
     _address = TextEditingController(text: h?.address ?? '');
     _latitude = TextEditingController(text: h == null ? '' : '${h.latitude}');
     _longitude = TextEditingController(text: h == null ? '' : '${h.longitude}');
-    _sortOrder = TextEditingController(text: '${h?.sortOrder ?? widget.nextSortOrder}');
+    _receptionNumber = TextEditingController(text: h?.receptionNumber ?? '');
+    _emergencyNumber = TextEditingController(text: h?.emergencyNumber ?? '');
+    _emergencyVerifiedOn = TextEditingController(
+      text: h?.emergencyVerifiedOn ?? '',
+    );
+    _secondaryNumber = TextEditingController(text: h?.secondaryNumber ?? '');
+    _secondaryNumberLabel = TextEditingController(
+      text: h?.secondaryNumberLabel ?? '',
+    );
+    _whatsAppNumber = TextEditingController(text: h?.whatsAppNumber ?? '');
+    _sortOrder = TextEditingController(
+      text: '${h?.sortOrder ?? widget.nextSortOrder}',
+    );
   }
 
   @override
@@ -195,6 +232,12 @@ class _HospitalFormState extends State<_HospitalForm> {
     _address.dispose();
     _latitude.dispose();
     _longitude.dispose();
+    _receptionNumber.dispose();
+    _emergencyNumber.dispose();
+    _emergencyVerifiedOn.dispose();
+    _secondaryNumber.dispose();
+    _secondaryNumberLabel.dispose();
+    _whatsAppNumber.dispose();
     _sortOrder.dispose();
     super.dispose();
   }
@@ -206,6 +249,35 @@ class _HospitalFormState extends State<_HospitalForm> {
     return null;
   }
 
+  String? _optional(TextEditingController controller) {
+    final value = controller.text.trim();
+    return value.isEmpty ? null : value;
+  }
+
+  String? _validatePhone(String? value) =>
+      value == null || value.trim().isEmpty || phoneCallUri(value) != null
+      ? null
+      : 'Enter a valid phone number.';
+
+  String? _validateWhatsApp(String? value) =>
+      value == null ||
+          value.trim().isEmpty ||
+          RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(value.trim())
+      ? null
+      : 'Use international format, for example +923001234567.';
+
+  String? _validateDate(String? value) {
+    if (_optional(_emergencyNumber) == null) return null;
+    final text = value?.trim() ?? '';
+    final date = DateTime.tryParse(text);
+    if (date == null ||
+        !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text) ||
+        date.toIso8601String().substring(0, 10) != text) {
+      return 'Enter the date you verified this emergency line.';
+    }
+    return null;
+  }
+
   Hospital? _buildHospital() {
     if (!_formKey.currentState!.validate()) return null;
     return Hospital(
@@ -214,6 +286,14 @@ class _HospitalFormState extends State<_HospitalForm> {
       address: _address.text.trim(),
       latitude: double.parse(_latitude.text.trim()),
       longitude: double.parse(_longitude.text.trim()),
+      receptionNumber: _optional(_receptionNumber),
+      emergencyNumber: _optional(_emergencyNumber),
+      emergencyVerifiedOn: _optional(_emergencyNumber) == null
+          ? null
+          : _optional(_emergencyVerifiedOn),
+      secondaryNumber: _optional(_secondaryNumber),
+      secondaryNumberLabel: _optional(_secondaryNumberLabel),
+      whatsAppNumber: _optional(_whatsAppNumber),
       sortOrder: int.parse(_sortOrder.text.trim()),
     );
   }
@@ -245,16 +325,19 @@ class _HospitalFormState extends State<_HospitalForm> {
   }
 
   InputDecoration _decoration(String label, {String? hint}) => InputDecoration(
-        labelText: label,
-        hintText: hint,
-        border: const OutlineInputBorder(),
-        filled: true,
-        fillColor: Colors.white,
-      );
+    labelText: label,
+    hintText: hint,
+    border: const OutlineInputBorder(),
+    filled: true,
+    fillColor: Colors.white,
+  );
 
   @override
   Widget build(BuildContext context) {
-    const coordinateKeyboard = TextInputType.numberWithOptions(decimal: true, signed: true);
+    const coordinateKeyboard = TextInputType.numberWithOptions(
+      decimal: true,
+      signed: true,
+    );
     return Scaffold(
       backgroundColor: adminBackground,
       appBar: buildAdminAppBar(_isEdit ? 'Edit Hospital' : 'New Hospital'),
@@ -268,7 +351,8 @@ class _HospitalFormState extends State<_HospitalForm> {
               enabled: !_saving,
               maxLength: 150,
               decoration: _decoration('Hospital name'),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a name.' : null,
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Enter a name.' : null,
             ),
             const SizedBox(height: 8),
             TextFormField(
@@ -276,7 +360,8 @@ class _HospitalFormState extends State<_HospitalForm> {
               enabled: !_saving,
               maxLength: 250,
               decoration: _decoration('Address'),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter an address.' : null,
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Enter an address.' : null,
             ),
             const SizedBox(height: 8),
             Row(
@@ -311,17 +396,79 @@ class _HospitalFormState extends State<_HospitalForm> {
               decoration: _decoration('Display order'),
               validator: (v) {
                 final n = int.tryParse(v?.trim() ?? '');
-                return (n == null || n < 0 || n > 1000) ? 'Enter a number from 0 to 1000.' : null;
+                return (n == null || n < 0 || n > 1000)
+                    ? 'Enter a number from 0 to 1000.'
+                    : null;
               },
             ),
             const SizedBox(height: 16),
+
+            TextFormField(
+              controller: _receptionNumber,
+              enabled: !_saving,
+              maxLength: 30,
+              decoration: _decoration('Reception number (optional)'),
+              validator: _validatePhone,
+              keyboardType: TextInputType.phone,
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _emergencyNumber,
+              enabled: !_saving,
+              maxLength: 30,
+              decoration: _decoration(
+                'Emergency line (only if verified) (optional)',
+              ),
+              validator: _validatePhone,
+              keyboardType: TextInputType.phone,
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _emergencyVerifiedOn,
+              enabled: !_saving,
+              maxLength: 10,
+              decoration: _decoration(
+                'Emergency line verified on (YYYY-MM-DD) (optional)',
+              ),
+              validator: _validateDate,
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _secondaryNumber,
+              enabled: !_saving,
+              maxLength: 30,
+              decoration: _decoration('Other phone (optional)'),
+              validator: _validatePhone,
+              keyboardType: TextInputType.phone,
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _secondaryNumberLabel,
+              enabled: !_saving,
+              maxLength: 40,
+              decoration: _decoration('Other phone label (optional)'),
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _whatsAppNumber,
+              enabled: !_saving,
+              maxLength: 16,
+              decoration: _decoration('WhatsApp (non-urgent, +92…) (optional)'),
+              validator: _validateWhatsApp,
+              keyboardType: TextInputType.phone,
+            ),
+            const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: _saving ? null : _preview,
               icon: const Icon(Icons.map_outlined),
               label: const Text('Preview in Google Maps'),
             ),
             const SizedBox(height: 16),
-            AdminSaveButton(saving: _saving, label: 'Save Hospital', onPressed: _save),
+            AdminSaveButton(
+              saving: _saving,
+              label: 'Save Hospital',
+              onPressed: _save,
+            ),
           ],
         ),
       ),

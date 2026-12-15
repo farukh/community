@@ -1,5 +1,7 @@
+import '../community_services/community_services_scope.dart';
+import '../community_services/service_contact_card.dart';
+
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import 'package:community/features/auth/admin_login.dart';
 import 'package:community/features/contacts/contacts_screen.dart';
@@ -13,7 +15,7 @@ import 'package:community/features/updates/official_updates_screen.dart';
 class WebsitePrimaryTab {
   final String label;
   final int shellIndex;
-  final FaIconData icon;
+  final IconData icon;
 
   const WebsitePrimaryTab({
     required this.label,
@@ -23,31 +25,27 @@ class WebsitePrimaryTab {
 }
 
 const List<WebsitePrimaryTab> kWebsitePrimaryTabs = [
-  WebsitePrimaryTab(
-    label: 'Home',
-    shellIndex: 0,
-    icon: FontAwesomeIcons.house,
-  ),
+  WebsitePrimaryTab(label: 'Home', shellIndex: 0, icon: Icons.home_outlined),
   WebsitePrimaryTab(
     label: 'Water Timing',
     shellIndex: 1,
-    icon: FontAwesomeIcons.industry,
+    icon: Icons.water_outlined,
   ),
   WebsitePrimaryTab(
     label: 'Water Supply',
     shellIndex: 2,
-    icon: FontAwesomeIcons.droplet,
+    icon: Icons.water_drop_outlined,
   ),
   WebsitePrimaryTab(
     label: 'Shuttle',
     shellIndex: 3,
-    icon: FontAwesomeIcons.bus,
+    icon: Icons.directions_bus_outlined,
   ),
 ];
 
 class WebsiteMoreLink {
   final String label;
-  final FaIconData icon;
+  final IconData icon;
   final WidgetBuilder builder;
 
   const WebsiteMoreLink({
@@ -57,40 +55,51 @@ class WebsiteMoreLink {
   });
 }
 
-final List<WebsiteMoreLink> kWebsiteMoreLinks = [
+List<WebsiteMoreLink> websiteMoreLinks(BuildContext context) => [
   WebsiteMoreLink(
     label: 'Namaz Timing',
-    icon: FontAwesomeIcons.moon,
+    icon: Icons.nights_stay_outlined,
     builder: (_) => const PrayerTimesScreen(showBackButton: true),
   ),
   WebsiteMoreLink(
     label: 'Contacts',
-    icon: FontAwesomeIcons.addressBook,
+    icon: Icons.contacts_outlined,
     builder: (_) => const ContactsScreen(showBackButton: true),
   ),
-  WebsiteMoreLink(
-    label: 'Gym Timing',
-    icon: FontAwesomeIcons.dumbbell,
-    builder: (_) => const GymTimingScreen(showBackButton: true),
-  ),
+  if (CommunityServicesScope.section(context, 'gym')?.status != 'hidden')
+    WebsiteMoreLink(
+      label:
+          CommunityServicesScope.section(context, 'gym')?.status ==
+              'temporarily_closed'
+          ? 'Gym · Closed'
+          : 'Gym Timing',
+      icon: Icons.fitness_center,
+      builder: (_) => const GymTimingScreen(showBackButton: true),
+    ),
+  for (final section in CommunityServicesScope.custom(context))
+    WebsiteMoreLink(
+      label: section.title,
+      icon: Icons.info_outline,
+      builder: (_) => CommunitySectionScreen(sectionKey: section.key),
+    ),
   WebsiteMoreLink(
     label: 'Official Updates',
-    icon: FontAwesomeIcons.bullhorn,
+    icon: Icons.campaign_outlined,
     builder: (_) => const OfficialUpdatesScreen(showBackButton: true),
   ),
   WebsiteMoreLink(
     label: 'Help & Support',
-    icon: FontAwesomeIcons.circleQuestion,
+    icon: Icons.help_outline,
     builder: (_) => const HelpScreen(showBackButton: true),
   ),
   WebsiteMoreLink(
     label: 'Privacy Policy',
-    icon: FontAwesomeIcons.shieldHalved,
+    icon: Icons.shield_outlined,
     builder: (_) => const PrivacyPolicyScreen(showBackButton: true),
   ),
   WebsiteMoreLink(
     label: 'Admin Login',
-    icon: FontAwesomeIcons.userShield,
+    icon: Icons.admin_panel_settings_outlined,
     builder: (_) => const AdminLoginScreen(),
   ),
 ];

@@ -7,6 +7,9 @@
     <UserSecretsId>47c06c1d-6bb7-400f-9fda-5ab44a09391e</UserSecretsId>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(NeighborHubStaging)' == 'true'">
+    <DefineConstants>$(DefineConstants);NEIGHBORHUB_STAGING</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.12" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.12" />

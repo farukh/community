@@ -89,7 +89,8 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
   }
 
   Future<void> _delete(CommunityContact contact) async {
-    if (!await confirmAdminDelete(context, contact.name)) return;
+    if (_deleting.contains(contact.id)) return;
+    if (!await confirmAdminDelete(context, contact.name) || !mounted) return;
     setState(() => _deleting.add(contact.id));
     try {
       await _repository.delete(contact.id);
@@ -139,7 +140,7 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
           const AdminHeaderCard(
             icon: Icons.contact_phone_outlined,
             title: 'Community Contacts',
-            subtitle: 'Numbers are shown to residents as plain text. Water and Shuttle contacts appear on those screens.',
+            subtitle: 'Manage the numbers residents can call. Water and Shuttle contacts can also appear on those screens.',
           ),
           Align(
             alignment: Alignment.centerLeft,
@@ -168,25 +169,37 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                category.name,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: adminPrimary,
-                ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact =
+                constraints.maxWidth < 420 ||
+                MediaQuery.textScalerOf(context).scale(16) > 21;
+            final title = Text(
+              category.name,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: adminPrimary,
               ),
-            ),
-            if (isRegistered)
-              IconButton(
-                tooltip: 'Add contact to ${category.name}',
-                onPressed: () => _openForm(category: category.code),
-                icon: const Icon(Icons.person_add_alt_1_outlined),
-              ),
-          ],
+            );
+            final add = IconButton(
+              tooltip: 'Add contact to ${category.name}',
+              onPressed: () => _openForm(category: category.code),
+              icon: const Icon(Icons.person_add_alt_1_outlined),
+            );
+            if (!isRegistered) return title;
+            return compact
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [title, add],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: title),
+                      add,
+                    ],
+                  );
+          },
         ),
       ),
       if (items.isEmpty)
@@ -201,38 +214,58 @@ class _AdminContactsScreenState extends State<AdminContactsScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          child: ListTile(
-            title: Text(
-              contact.name,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            subtitle: Text(
-              [
-                contact.phoneNumber,
-                contact.secondaryNumber,
-                contact.description,
-              ].whereType<String>().join('\n'),
-            ),
-            isThreeLine:
-                contact.secondaryNumber != null ||
-                (contact.phoneNumber != null && contact.description != null),
-            onTap: _categories.isEmpty
-                ? null
-                : () => _openForm(contact: contact),
-            trailing: _deleting.contains(contact.id)
-                ? const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : IconButton(
-                    tooltip: 'Delete',
-                    icon: Icon(
-                      Icons.delete_outline,
-                      color: Colors.red.shade700,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  contact.name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                for (final detail in [
+                  contact.phoneNumber,
+                  contact.secondaryNumber,
+                  contact.description,
+                ].whereType<String>())
+                  Text(detail),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    IconButton(
+                      tooltip: 'Edit ${contact.name}',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed:
+                          _categories.isEmpty || _deleting.contains(contact.id)
+                          ? null
+                          : () => _openForm(contact: contact),
                     ),
-                    onPressed: () => _delete(contact),
-                  ),
+                    if (_deleting.contains(contact.id))
+                      const SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Center(
+                          child: SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                      )
+                    else
+                      IconButton(
+                        tooltip: 'Delete ${contact.name}',
+                        icon: Icon(
+                          Icons.delete_outline,
+                          color: Colors.red.shade700,
+                        ),
+                        onPressed: () => _delete(contact),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
     ];
@@ -287,12 +320,27 @@ class _AddCategoryDialogState extends State<_AddCategoryDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: AlertDialog(
-      title: const Text('Add contact category'),
+      scrollable: true,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      actionsOverflowDirection: VerticalDirection.down,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: IconButton(
+              tooltip: 'Close add category',
+              onPressed: _saving ? null : () => Navigator.of(context).pop(),
+              icon: const Icon(Icons.close),
+            ),
+          ),
+          const Text('Add contact category'),
+        ],
+      ),
       content: Form(
         key: _form,
         child: TextFormField(
           controller: _controller,
-          autofocus: true,
           enabled: !_saving,
           maxLength: 50,
           decoration: InputDecoration(
@@ -345,6 +393,7 @@ class _ContactFormState extends State<_ContactForm> {
   late final TextEditingController _phone;
   late final TextEditingController _whatsApp;
   late final TextEditingController _secondary;
+  late final TextEditingController _secondaryLabel;
   late final TextEditingController _sortOrder;
   String? _category;
   bool _saving = false;
@@ -359,6 +408,9 @@ class _ContactFormState extends State<_ContactForm> {
     _description = TextEditingController(text: c?.description ?? '');
     _phone = TextEditingController(text: c?.phoneNumber ?? '');
     _whatsApp = TextEditingController(text: c?.whatsAppNumber ?? '');
+    _secondaryLabel = TextEditingController(
+      text: c?.secondaryNumberLabel ?? '',
+    );
     _secondary = TextEditingController(text: c?.secondaryNumber ?? '');
     _sortOrder = TextEditingController(text: '${c?.sortOrder ?? 1}');
     final preferred = c?.category ?? widget.initialCategory;
@@ -376,6 +428,7 @@ class _ContactFormState extends State<_ContactForm> {
     _phone.dispose();
     _whatsApp.dispose();
     _secondary.dispose();
+    _secondaryLabel.dispose();
     _sortOrder.dispose();
     super.dispose();
   }
@@ -403,6 +456,7 @@ class _ContactFormState extends State<_ContactForm> {
       phoneNumber: _optional(_phone),
       whatsAppNumber: _optional(_whatsApp),
       secondaryNumber: _optional(_secondary),
+      secondaryNumberLabel: _optional(_secondaryLabel),
       sortOrder: int.parse(_sortOrder.text.trim()),
     );
     setState(() => _saving = true);
@@ -480,6 +534,16 @@ class _ContactFormState extends State<_ContactForm> {
               keyboardType: TextInputType.phone,
               decoration: _decoration('Second number (optional)'),
               validator: _validatePhone,
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _secondaryLabel,
+              enabled: !_saving,
+              maxLength: 40,
+              decoration: _decoration(
+                'Second number label (optional)',
+                hint: 'Office, after hours, etc.',
+              ),
             ),
             const SizedBox(height: 16),
             TextFormField(

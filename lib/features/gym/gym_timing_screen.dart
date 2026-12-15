@@ -1,3 +1,5 @@
+import '../community_services/community_services_scope.dart';
+import '../community_services/service_contact_card.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/network/api_client.dart';
@@ -51,6 +53,7 @@ class _GymTimingScreenState extends State<GymTimingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final gym = CommunityServicesScope.section(context, 'gym');
     final List<GymDayItem> weekDates = CommunityRepository.getCurrentWeekDates();
 
     return Scaffold(
@@ -81,6 +84,18 @@ class _GymTimingScreenState extends State<GymTimingScreen> {
                   letterSpacing: 1.1,
                 ),
               ),
+              if (gym != null && gym.status != 'open') ...[
+                const SizedBox(height: 16),
+                EmptyStateView(
+                  icon: Icons.info_outline,
+                  title: gym.status == 'hidden' ? 'Gym not listed' : 'Temporarily closed',
+                  message: gym.status == 'hidden'
+                      ? 'Gym timings are not currently listed.'
+                      : (gym.notice ?? 'Check back for reopening updates.'),
+                ),
+                if (gym.status != 'hidden')
+                  ServiceContactCard(title: 'Gym contacts', contacts: gym.contacts),
+              ] else ...[
               const SizedBox(height: 8),
               const Text(
                 'Daily training blocks for residents. Timings apply every day of the week.',
@@ -96,6 +111,9 @@ class _GymTimingScreenState extends State<GymTimingScreen> {
               ..._buildSessions(),
               const SizedBox(height: 20),
               const _InfoBanner(),
+              if (gym != null)
+                ServiceContactCard(title: 'Gym contacts', contacts: gym.contacts),
+              ],
               const SizedBox(height: 30),
             ],
           ),

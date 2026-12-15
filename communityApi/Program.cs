@@ -19,10 +19,18 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 
 // 2. Register SQL Server database
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+#if NEIGHBORHUB_STAGING
+// Require the existing staging DB before registration or startup migration.
+if (string.IsNullOrWhiteSpace(connectionString) ||
+    !string.Equals(new SqlConnectionStringBuilder(connectionString).InitialCatalog,
+        "db86872", StringComparison.OrdinalIgnoreCase))
+{
+    throw new InvalidOperationException("The database does not match the staging guard.");
+}
+#endif
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlServer(
-        builder.Configuration.GetConnectionString(
-            "DefaultConnection")));
+    options.UseSqlServer(connectionString));
 
 // 3. Register password hashing and JWT token services
 builder.Services.AddScoped<
@@ -83,10 +91,14 @@ builder.Services.AddScoped<NotificationAudienceService>();
 builder.Services.AddScoped<FcmPushService>();
 builder.Services.AddScoped<NotificationDispatchService>();
 builder.Services.AddScoped<NotificationCampaignService>();
+#if !NEIGHBORHUB_STAGING
 builder.Services.AddHostedService<NotificationDispatchWorker>();
+#endif
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<NotificationRetentionService>();
+#if !NEIGHBORHUB_STAGING
 builder.Services.AddHostedService<NotificationRetentionWorker>();
+#endif
 
 builder.Services.AddCors(options =>
 {
@@ -113,6 +125,21 @@ if (app.Environment.IsDevelopment())
 // the app makes every request bounce between http and https.
 // CORS must run before auth so preflight OPTIONS succeeds for anonymous GETs
 // (water schedule, water supply, shuttle, etc.).
+
+#if NEIGHBORHUB_STAGING
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api/notifications") ||
+        context.Request.Path.StartsWithSegments("/api/admin/notifications") ||
+        context.Request.Path.StartsWithSegments("/api/admin/notification-templates"))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+
+    await next();
+});
+#endif
 
 app.UseCors("Frontend");
 

@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Community.Api.Models;
 
 public class Contact
@@ -16,6 +18,9 @@ public class Contact
 
     public string? SecondaryNumber { get; set; }
     public string? WhatsAppNumber { get; set; }
+
+    [MaxLength(40)]
+    public string? SecondaryNumberLabel { get; set; }
 
     public int SortOrder { get; set; }
 }

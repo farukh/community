@@ -1,3 +1,6 @@
+import '../community_services/community_services_scope.dart';
+import '../community_services/service_contact_card.dart';
+import '../community_services/contact_actions.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants/app_assets.dart';
 import '../../core/constants/app_colors.dart';
@@ -250,6 +253,11 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
   }
 
   Widget _supportSection() {
+    final section = CommunityServicesScope.section(context, 'water_filtration');
+    if (section?.status == 'hidden') return const SizedBox.shrink();
+    if (section != null && section.contacts.isNotEmpty) {
+      return ServiceContactCard(title: 'Filtration Plant Contact', contacts: section.contacts);
+    }
     if (_supportContacts.isEmpty) return const SizedBox.shrink();
     return Container(
       padding: const EdgeInsets.all(24),
@@ -290,11 +298,10 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      PlainPhoneText(
-                        contact.phoneNumber ??
-                            contact.description ??
-                            'Number coming soon',
-                      ),
+                      if (phoneCallUri(contact.phoneNumber) != null)
+                        CallContactButton(number: contact.phoneNumber)
+                      else
+                        Text(contact.description ?? 'Number coming soon'),
                     ],
                   ),
                 ),
