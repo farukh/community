@@ -1,0 +1,141 @@
+name: NeighborHub Play Production
+on:
+  workflow_dispatch:
+    inputs:
+      tested_sha:
+        description: Exact main commit verified on phone through Internal Testing
+        required: true
+        type: string
+      tested_version_code:
+        description: Phone-tested version code currently on Internal Testing
+        required: true
+        type: string
+      version_code:
+        description: New Production version code higher than every uploaded code
+        required: true
+        type: string
+      phone_test_passed:
+        description: I confirmed the named Internal Testing build passed on phone
+        type: boolean
+        default: false
+      publishing_overview_clear:
+        description: I checked there are no other changes pending submission, review, or publication
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency:
+  group: neighborhub-play-internal
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && github.repository_id == '1375466867' && inputs.phone_test_passed && inputs.publishing_overview_clear
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: neighborhub-play-production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      FLUTTER_REVISION: c197ca5199e9ee5661e865596c9c07294dfab51c
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      TESTED_SHA: ${{ inputs.tested_sha }}
+      TESTED_VERSION: ${{ inputs.tested_version_code }}
+      VERSION_CODE: ${{ inputs.version_code }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test publisher and validate exact reviewed source
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tools/release -p test_publish_play_production.py
+          [[ "$TESTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$TESTED_VERSION" =~ ^[1-9][0-9]{0,9}$ && "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]]
+          (( VERSION_CODE > TESTED_VERSION && VERSION_CODE <= 2100000000 ))
+          git merge-base --is-ancestor "$TESTED_SHA" "$GITHUB_SHA"
+          git show "$GITHUB_SHA:tools/release/publish_play_production.py" > "$RUNNER_TEMP/publish_play_production.py"
+          git checkout --detach "$TESTED_SHA"
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+      - name: Set up Flutter and Java 17
+
+        run: |
+          set -euo pipefail
+          test -n "${JAVA_HOME_17_X64:-}" || { echo "Java 17 not installed on runner"; exit 1; }
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          printf '%s\n' "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          sdk="$RUNNER_TEMP/neighborhub-flutter"
+          git init -q "$sdk"
+          git -C "$sdk" fetch --depth=1 https://github.com/flutter/flutter.git tag 3.47.9
+          git -C "$sdk" checkout -b stable refs/tags/3.47.9
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Verify project and run tests
+
+        run: |
+          set -euo pipefail
+          grep -Eq '^[[:space:]]*applicationId = "com\.neighborhub1\.app"[[:space:]]*$' android/app/build.gradle.kts
+          flutter config --jdk-dir="$JAVA_HOME"
+          flutter pub get
+          flutter test --no-pub
+          for environment in development staging production invalid; do
+            flutter test --no-pub --dart-define="NEIGHBORHUB_ENV=$environment" \
+              --dart-define=API_BASE_URL=https://example.test/ test/build_environment_test.dart
+          done
+      - name: Prepare upload signing only for a signed run
+
+        env:
+          UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+        run: python3 tools/release/prepare_android_signing.py
+      - name: Build Android App Bundle
+
+        run: |
+          set -euo pipefail
+          test -s android/key.properties
+          flutter build appbundle --release --no-pub --build-number "$VERSION_CODE" --dart-define=NEIGHBORHUB_ENV=production
+      - name: Verify signed bundle against the registered upload certificate
+
+        env:
+          UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          bundle=build/app/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$bundle" > "$RUNNER_TEMP/neighborhub-jarsigner.log"
+          grep -q 'jar verified' "$RUNNER_TEMP/neighborhub-jarsigner.log"
+          keytool -J-Duser.language=en -J-Duser.country=US -printcert -jarfile "$bundle" > "$RUNNER_TEMP/neighborhub-cert.txt"
+          python3 tools/release/prepare_android_signing.py --verify-bundle-cert "$RUNNER_TEMP/neighborhub-cert.txt"
+      - name: Verify Production scope in the Android bundle
+        run: |
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('build/app/outputs/bundle/release/app-release.aab') as bundle:
+              manifest = bundle.read('base/manifest/AndroidManifest.xml')
+              assert b'com.neighborhub1.app' in manifest, 'Unexpected application ID'
+              libs = [n for n in bundle.namelist() if n.startswith('base/lib/') and n.endswith('/libapp.so')]
+              assert len(libs) == 3, 'Unexpected Flutter ABI set'
+              for name in libs:
+                  data = bundle.read(name)
+                  assert b'https://nhub.runasp.net' in data, 'Production API missing'
+                  assert b'snhub.runasp.net' not in data and b'usama498.bsite.net' not in data, 'Other hosts present'
+          PY
+      - name: Authenticate with the dedicated keyless Production identity
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ vars.PLAY_PRODUCTION_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_PRODUCTION_SERVICE_ACCOUNT }}
+      - name: Publish a 10 percent staged Production rollout
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/neighborhub-play-production"
+          "$RUNNER_TEMP/neighborhub-play-production/bin/python" -m pip install 'google-auth[requests]==2.43.0'
+          "$RUNNER_TEMP/neighborhub-play-production/bin/python" "$RUNNER_TEMP/publish_play_production.py" \
+            build/app/outputs/bundle/release/app-release.aab "$TESTED_VERSION" "$VERSION_CODE"
+      - name: Remove temporary signing files
+        if: always()
+        run: rm -f -- android/key.properties "$RUNNER_TEMP/neighborhub-upload-keystore"
