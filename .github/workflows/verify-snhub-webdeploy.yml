@@ -36,7 +36,7 @@ jobs:
               $sig = Get-AuthenticodeSignature $installed.FullName
               if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match 'CN=Microsoft Corporation(?:,|$)') {
                   "MSDEPLOY_EXE=$($installed.FullName)" >> $env:GITHUB_ENV
-                  Write-Host 'Using the runner’s signed Web Deploy client.'
+                  Write-Host 'Using the signed Web Deploy client already on the runner.'
                   exit 0
               }
           }
