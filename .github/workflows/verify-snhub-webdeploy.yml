@@ -1,0 +1,121 @@
+name: Verify snhub Web Deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neighborhub-snhub-webdeploy
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Install the Microsoft Web Deploy client
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = Join-Path $env:RUNNER_TEMP 'webdeploy.msi'
+          Invoke-WebRequest 'https://download.microsoft.com/download/webdeploy_amd64_en-US.msi' -OutFile $pkg
+          if ((Get-FileHash $pkg -Algorithm SHA256).Hash -ine 'cd6228e4c947ccbdaea0331a7f2a66b8c523664e55471478c2c0664f6bcefe92') {
+              throw 'Unexpected Web Deploy installer hash.'
+          }
+          $signature = Get-AuthenticodeSignature $pkg
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
+              throw 'Web Deploy installer signature failed verification.'
+          }
+          $install = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $pkg + '"'), '/quiet', '/norestart') -Wait -PassThru
+          if ($install.ExitCode -notin @(0, 3010)) { throw "Web Deploy installation failed: $($install.ExitCode)" }
+
+      - name: Build staging API and Flutter web
+        env:
+          FLUTTER_SUPPRESS_ANALYTICS: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sdk = Join-Path $env:RUNNER_TEMP 'neighborhub-flutter'
+          git init -q $sdk
+          git -C $sdk config core.longpaths true
+          git -C $sdk fetch --depth=1 https://github.com/flutter/flutter.git tag 3.47.9
+          git -C $sdk checkout --detach refs/tags/3.47.9
+          if ((git -C $sdk rev-parse HEAD) -ne 'c197ca5199e9ee5661e865596c9c07294dfab51c') {
+              throw 'Unexpected Flutter revision.'
+          }
+          $flutter = Join-Path $sdk 'bin/flutter.bat'
+          & $flutter pub get
+          & $flutter test --no-pub
+          & $flutter build web --release --no-pub --base-href /web/ --dart-define=NEIGHBORHUB_ENV=staging
+          $package = Join-Path $env:RUNNER_TEMP 'neighborhub-snhub-publish'
+          dotnet publish communityApi/communityApi.csproj -c Release -o $package -p:NeighborHubStaging=true
+          $web = Join-Path $package 'wwwroot/web'
+          New-Item -ItemType Directory -Force $web | Out-Null
+          Copy-Item build/web/* $web -Recurse -Force
+          if (!(Test-Path (Join-Path $package 'communityApi.dll'))) { throw 'API DLL not found.' }
+          $html = Get-Content -Raw (Join-Path $web 'index.html')
+          if ($html -notmatch '<base href="/web/">') { throw 'Wrong web base path.' }
+          $js = Get-Content -Raw (Join-Path $web 'main.dart.js')
+          if (!$js.Contains('https://snhub.runasp.net') -or $js.Contains('https://nhub.runasp.net') -or $js.Contains('https://usama498.bsite.net')) {
+              throw 'The Flutter bundle did not pass the staging-host check.'
+          }
+          Get-ChildItem $package -Recurse -File |
+              Where-Object { $_.Name -match '^(appsettings(?:\..*)?\.json|web\.config|app_offline\.htm)$' } |
+              Remove-Item -Force
+
+      - name: Plan the staging changes without publishing
+        env:
+          DEPLOY_SERVER: ${{ secrets.SNHUB_WEBDEPLOY_SERVER }}
+          DEPLOY_SITE: ${{ secrets.SNHUB_WEBDEPLOY_SITE }}
+          DEPLOY_USER: ${{ secrets.SNHUB_WEBDEPLOY_USER }}
+          DEPLOY_PASSWORD: ${{ secrets.SNHUB_WEBDEPLOY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF -cne 'refs/heads/main' -or
+              $env:DEPLOY_SITE -cne 'site117081' -or
+              $env:DEPLOY_USER -cne 'site117081' -or
+              $env:DEPLOY_SERVER -cne 'https://site117081.siteasp.net:8172') {
+              throw 'Staging-only Web Deploy target guard failed.'
+          }
+          if (!$env:DEPLOY_PASSWORD -or $env:DEPLOY_PASSWORD -match '["\r\n]') {
+              throw 'The staging Web Deploy password is missing or unsupported by this invocation.'
+          }
+          $exe = Get-ChildItem "$env:ProgramFiles\IIS\Microsoft Web Deploy *\msdeploy.exe" -ErrorAction SilentlyContinue |
+              Sort-Object { $_.VersionInfo.FileVersionRaw } -Descending |
+              Select-Object -First 1 -ExpandProperty FullName
+          if (!$exe) { throw 'Web Deploy was not found on the Windows runner.' }
+          $package = Join-Path $env:RUNNER_TEMP 'neighborhub-snhub-publish'
+          $dest = 'contentPath="{0}",computerName="{1}/msdeploy.axd?site={0}",userName="{2}",password="{3}",authType="Basic",includeAcls="False"' -f $env:DEPLOY_SITE,$env:DEPLOY_SERVER,$env:DEPLOY_USER,$env:DEPLOY_PASSWORD
+          $info = [System.Diagnostics.ProcessStartInfo]::new($exe)
+          $info.UseShellExecute = $false
+          $info.RedirectStandardOutput = $true
+          $info.RedirectStandardError = $true
+          $info.Environment.Remove('DEPLOY_PASSWORD') | Out-Null
+          foreach ($arg in @('-verb:sync', "-source:contentPath=$package", "-dest:$dest", '-whatif', '-enableRule:DoNotDeleteRule',
+              '-skip:objectName=filePath,absolutePath=(?i)(appsettings(?:\.[^\\/]*)?\.json|web\.config|app_offline\.htm)$')) {
+              $info.ArgumentList.Add($arg)
+          }
+          $proc = [System.Diagnostics.Process]::Start($info)
+          $stdout = $proc.StandardOutput.ReadToEndAsync()
+          $stderr = $proc.StandardError.ReadToEndAsync()
+          $proc.WaitForExit()
+          $output = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
+          if ($proc.ExitCode -ne 0) {
+              $errorCode = [regex]::Match($output, '\bERROR_[A-Z0-9_]+\b').Value
+              throw "Staging Web Deploy dry run failed (exit $($proc.ExitCode); $errorCode). No deployment was attempted."
+          }
+          $summary = [regex]::Match($output, '(?m)^Total changes: [0-9]+[^\r\n]*').Value
+          if (!$summary) { throw 'Web Deploy exited successfully without a recognizable plan summary.' }
+          'Staging API + web dry run passed. No files were deployed.' >> $env:GITHUB_STEP_SUMMARY
+          if ($summary -match '^Total changes: \d+ \(\d+ added, \d+ deleted, \d+ updated, \d+ parameters changed, \d+ bytes copied\)$') {
+              $summary >> $env:GITHUB_STEP_SUMMARY
+          }
