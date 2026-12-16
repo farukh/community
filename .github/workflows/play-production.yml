@@ -2,17 +2,25 @@ name: NeighborHub Play Production
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Read-only access check or explicitly requested release
+        required: true
+        type: choice
+        default: preflight
+        options:
+          - preflight
+          - release
       tested_sha:
         description: Exact main commit verified on phone through Internal Testing
-        required: true
+        required: false
         type: string
       tested_version_code:
         description: Phone-tested version code currently on Internal Testing
-        required: true
+        required: false
         type: string
       version_code:
         description: New Production version code higher than every uploaded code
-        required: true
+        required: false
         type: string
       phone_test_passed:
         description: I confirmed the named Internal Testing build passed on phone
@@ -29,8 +37,56 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    if: inputs.mode == 'preflight' && github.ref == 'refs/heads/main' && github.repository_id == '1375466867'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: neighborhub-play-production
+    permissions:
+      id-token: write
+    steps:
+      - name: Authenticate with the dedicated keyless Production identity
+        id: play_auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ vars.PLAY_PRODUCTION_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_PRODUCTION_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 300s
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Read existing Play build metadata without creating an edit
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.play_auth.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from urllib.error import HTTPError, URLError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          token = os.environ.get("PLAY_ACCESS_TOKEN")
+          if not token:
+              raise SystemExit("No access token was returned by Google authentication.")
+          url = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/com.neighborhub1.app/generatedApks/21"
+          request = Request(url, headers={"Authorization": "Bearer " + token}, method="GET")
+          try:
+              with build_opener(NoRedirect).open(request, timeout=20) as response:
+                  if response.status != 200:
+                      raise SystemExit(f"Read-only Play check failed: HTTP {response.status}.")
+          except HTTPError as error:
+              raise SystemExit(f"Read-only Play check failed: HTTP {error.code}.")
+          except (URLError, TimeoutError):
+              raise SystemExit("Read-only Play check failed: network error or timeout.")
+          print("Keyless authentication and read-only access to NeighborHub build 21 verified.")
+          PY
+
   release:
-    if: github.ref == 'refs/heads/main' && github.repository_id == '1375466867' && inputs.phone_test_passed && inputs.publishing_overview_clear
+    if: inputs.mode == 'release' && github.ref == 'refs/heads/main' && github.repository_id == '1375466867' && inputs.phone_test_passed && inputs.publishing_overview_clear
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: neighborhub-play-production
