@@ -23,9 +23,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install the Microsoft Web Deploy client
+      - name: Locate or extract the Microsoft Web Deploy client
         run: |
           $ErrorActionPreference = 'Stop'
+          $installed = @(
+              Get-ChildItem "$env:ProgramFiles\IIS\Microsoft Web Deploy *\msdeploy.exe" -ErrorAction SilentlyContinue
+              Get-ChildItem "${env:ProgramFiles(x86)}\IIS\Microsoft Web Deploy *\msdeploy.exe" -ErrorAction SilentlyContinue
+          ) | Where-Object {
+              $_.VersionInfo.FileVersionRaw -ge [version]'10.0.2001.0'
+          } | Sort-Object { $_.VersionInfo.FileVersionRaw } -Descending | Select-Object -First 1
+          if ($installed) {
+              $sig = Get-AuthenticodeSignature $installed.FullName
+              if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match 'CN=Microsoft Corporation(?:,|$)') {
+                  "MSDEPLOY_EXE=$($installed.FullName)" >> $env:GITHUB_ENV
+                  Write-Host 'Using the runner’s signed Web Deploy client.'
+                  exit 0
+              }
+          }
           $pkg = Join-Path $env:RUNNER_TEMP 'webdeploy.msi'
           Invoke-WebRequest 'https://download.microsoft.com/download/webdeploy_amd64_en-US.msi' -OutFile $pkg
           if ((Get-FileHash $pkg -Algorithm SHA256).Hash -ine 'cd6228e4c947ccbdaea0331a7f2a66b8c523664e55471478c2c0664f6bcefe92') {
@@ -35,8 +49,27 @@ jobs:
           if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
               throw 'Web Deploy installer signature failed verification.'
           }
-          $install = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $pkg + '"'), '/quiet', '/norestart') -Wait -PassThru
-          if ($install.ExitCode -notin @(0, 3010)) { throw "Web Deploy installation failed: $($install.ExitCode)" }
+          # Administrative extraction stages the client files without installing IIS components.
+          $target = Join-Path $env:RUNNER_TEMP 'neighborhub-webdeploy'
+          $log = Join-Path $env:RUNNER_TEMP 'neighborhub-webdeploy-msi.log'
+          New-Item -ItemType Directory -Force $target | Out-Null
+          $args = @('/a', ('"' + $pkg + '"'), ('TARGETDIR="' + $target + '"'), '/qn', '/norestart', '/L*v', ('"' + $log + '"'))
+          $extract = Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
+          if ($extract.ExitCode -notin @(0, 3010)) {
+              if (Test-Path $log) {
+                  Select-String -Path $log -Pattern 'Action ended .*: [A-Za-z0-9_]+\. Return value 3\.' |
+                      Select-Object -Last 5 | ForEach-Object {
+                          if ($_.Line -match ': ([A-Za-z0-9_]+)\. Return value 3\.') {
+                              Write-Warning "Failed MSI action: $($Matches[1])"
+                          }
+                      }
+              }
+              throw "Web Deploy client extraction failed: $($extract.ExitCode)"
+          }
+          $exe = @(Get-ChildItem $target -Recurse -File -Filter 'msdeploy.exe')
+          if ($exe.Count -ne 1) { throw 'Expected exactly one Web Deploy client in the signed package.' }
+          "MSDEPLOY_EXE=$($exe[0].FullName)" >> $env:GITHUB_ENV
+          Write-Host 'Using Web Deploy from the verified Microsoft package.'
 
       - name: Build staging API and Flutter web
         env:
@@ -89,10 +122,10 @@ jobs:
           if (!$env:DEPLOY_PASSWORD -or $env:DEPLOY_PASSWORD -match '["\r\n]') {
               throw 'The staging Web Deploy password is missing or unsupported by this invocation.'
           }
-          $exe = Get-ChildItem "$env:ProgramFiles\IIS\Microsoft Web Deploy *\msdeploy.exe" -ErrorAction SilentlyContinue |
-              Sort-Object { $_.VersionInfo.FileVersionRaw } -Descending |
-              Select-Object -First 1 -ExpandProperty FullName
-          if (!$exe) { throw 'Web Deploy was not found on the Windows runner.' }
+          $exe = $env:MSDEPLOY_EXE
+          if (!$exe -or !(Test-Path -LiteralPath $exe -PathType Leaf)) {
+              throw 'Web Deploy client was not prepared.'
+          }
           $package = Join-Path $env:RUNNER_TEMP 'neighborhub-snhub-publish'
           $dest = 'contentPath="{0}",computerName="{1}/msdeploy.axd?site={0}",userName="{2}",password="{3}",authType="Basic",includeAcls="False"' -f $env:DEPLOY_SITE,$env:DEPLOY_SERVER,$env:DEPLOY_USER,$env:DEPLOY_PASSWORD
           $info = [System.Diagnostics.ProcessStartInfo]::new($exe)
