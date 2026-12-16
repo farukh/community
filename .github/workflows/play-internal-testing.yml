@@ -6,7 +6,7 @@ on:
         description: Check Android build, create a signed bundle, or stage a Play Internal Testing draft
         type: choice
         default: check
-        options: [check, signed_bundle, internal_draft]
+        options: [check, signed_bundle, internal_draft, internal_preflight, internal_publish]
       backend:
         description: MonsterASP is for staging-only Internal Testing; never promote its bundle
         type: choice
@@ -17,6 +17,11 @@ on:
         description: Required for signed modes; use a new number above every prior Play upload
         required: false
         type: string
+
+      publishing_overview_clear:
+        description: Confirm Play Publishing overview has no pending or in-review changes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,6 +38,7 @@ jobs:
     env:
       MODE: ${{ inputs.mode }}
       BACKEND: ${{ inputs.backend }}
+      PLAY_OVERVIEW_CLEAR: ${{ inputs.publishing_overview_clear }}
       VERSION_CODE: ${{ inputs.version_code }}
       FLUTTER_REVISION: c197ca5199e9ee5661e865596c9c07294dfab51c
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
@@ -43,16 +49,20 @@ jobs:
           case "$BACKEND" in
             production) ;;
             monsterasp_staging)
-              if [[ "$MODE" != signed_bundle ]]; then
-                echo "MonsterASP uses signed_bundle for manual Internal Testing upload only." >&2
-                exit 1
-              fi
+              case "$MODE" in signed_bundle|internal_preflight|internal_publish) ;; *) exit 1 ;; esac
               ;;
             *) exit 1 ;;
           esac
+          if [[ "$MODE" == internal_preflight || "$MODE" == internal_publish ]]; then
+            [[ "$BACKEND" == monsterasp_staging && "$GITHUB_REF" == refs/heads/main ]]
+          fi
+          if [[ "$MODE" == internal_publish && "$PLAY_OVERVIEW_CLEAR" != true ]]; then
+            echo "Confirm Play Publishing overview is clear first." >&2
+            exit 1
+          fi
           case "$MODE" in
-            check) ;;
-            signed_bundle|internal_draft)
+            check|internal_preflight) ;;
+            signed_bundle|internal_draft|internal_publish)
               if [[ "$GITHUB_REF" != refs/heads/main ]]; then
                 echo "Signed modes must run from reviewed main." >&2
                 exit 1
@@ -67,7 +77,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Test Play release guards
+        run: python3 -m unittest discover -s tools/release -p test_stage_play_internal.py
       - name: Set up Flutter and Java 17
+        if: inputs.mode != 'internal_preflight'
         run: |
           set -euo pipefail
           test -n "${JAVA_HOME_17_X64:-}" || { echo "Java 17 not installed on runner"; exit 1; }
@@ -80,6 +93,7 @@ jobs:
           test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
           echo "$sdk/bin" >> "$GITHUB_PATH"
       - name: Verify project and run tests
+        if: inputs.mode != 'internal_preflight'
         run: |
           set -euo pipefail
           grep -Eq '^[[:space:]]*applicationId = "com\.neighborhub1\.app"[[:space:]]*$' android/app/build.gradle.kts
@@ -91,7 +105,7 @@ jobs:
               --dart-define=API_BASE_URL=https://example.test/ test/build_environment_test.dart
           done
       - name: Prepare upload signing only for a signed run
-        if: inputs.mode != 'check'
+        if: inputs.mode != 'check' && inputs.mode != 'internal_preflight'
         env:
           UPLOAD_KEYSTORE_B64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
           UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
@@ -100,6 +114,7 @@ jobs:
           UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
         run: python3 tools/release/prepare_android_signing.py
       - name: Build Android App Bundle
+        if: inputs.mode != 'internal_preflight'
         run: |
           set -euo pipefail
           if [[ "$MODE" == check ]]; then
@@ -117,7 +132,7 @@ jobs:
             flutter build appbundle --release --no-pub "${args[@]}"
           fi
       - name: Verify signed bundle against the registered upload certificate
-        if: inputs.mode != 'check'
+        if: inputs.mode != 'check' && inputs.mode != 'internal_preflight'
         env:
           UPLOAD_CERT_SHA256: ${{ vars.PLAY_UPLOAD_CERT_SHA256 }}
         run: |
@@ -128,7 +143,7 @@ jobs:
           keytool -J-Duser.language=en -J-Duser.country=US -printcert -jarfile "$bundle" > "$RUNNER_TEMP/neighborhub-cert.txt"
           python3 tools/release/prepare_android_signing.py --verify-bundle-cert "$RUNNER_TEMP/neighborhub-cert.txt"
       - name: Verify MonsterASP is compiled into Android and mark internal-only
-        if: inputs.backend == 'monsterasp_staging'
+        if: inputs.backend == 'monsterasp_staging' && inputs.mode != 'internal_preflight'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -149,7 +164,7 @@ jobs:
           PY
           echo 'MonsterASP isolated staging bundle. Upload to Internal Testing only; do not promote.' >> "$GITHUB_STEP_SUMMARY"
       - name: Keep signed bundle available for manual upload
-        if: inputs.mode != 'check'
+        if: inputs.mode != 'check' && inputs.mode != 'internal_preflight'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: neighborhub-signed-${{ inputs.version_code }}${{ inputs.backend == 'monsterasp_staging' && '-monsterasp-internal-only' || '' }}
@@ -157,7 +172,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Install Play API client authentication
-        if: inputs.mode == 'internal_draft'
+        if: inputs.mode == 'internal_draft' || inputs.mode == 'internal_preflight' || inputs.mode == 'internal_publish'
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/neighborhub-play-venv"
@@ -170,6 +185,18 @@ jobs:
           set -euo pipefail
           "$RUNNER_TEMP/neighborhub-play-venv/bin/python" tools/release/stage_play_internal.py build/app/outputs/bundle/release/app-release.aab "$VERSION_CODE"
           printf '%s\n' 'Staged an Internal Testing draft. Finish it in Play Console; this does not roll it out.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify Play access without uploading or committing
+        if: inputs.mode == 'internal_preflight'
+        env:
+          PLAY_INTERNAL_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_INTERNAL_SERVICE_ACCOUNT_JSON }}
+        run: '"$RUNNER_TEMP/neighborhub-play-venv/bin/python" tools/release/stage_play_internal.py --preflight'
+      - name: Publish the verified staging bundle to Internal Testing
+        if: inputs.mode == 'internal_publish'
+        env:
+          PLAY_INTERNAL_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_INTERNAL_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/neighborhub-play-venv/bin/python" tools/release/stage_play_internal.py --publish build/app/outputs/bundle/release/app-release.aab "$VERSION_CODE"
       - name: Remove temporary signing files
         if: always() && inputs.mode != 'check'
         run: rm -f -- android/key.properties "$RUNNER_TEMP/neighborhub-upload-keystore"
