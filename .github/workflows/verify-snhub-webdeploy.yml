@@ -99,7 +99,9 @@ jobs:
               $env:DEPLOY_SERVER -cne 'https://site117081.siteasp.net:8172') {
               throw 'Staging-only Web Deploy target guard failed.'
           }
-          if (!$env:DEPLOY_PASSWORD -or $env:DEPLOY_PASSWORD -match '["\r\n]') {
+          # ArgumentList quotes arguments containing whitespace or double quotes; msdeploy parses the raw command line.
+          # Reject delimiters instead of allowing the password to be interpreted as deployment settings.
+          if ($env:DEPLOY_PASSWORD -cnotmatch '^[!-~]+$' -or $env:DEPLOY_PASSWORD -match '[,="''\\]') {
               throw 'The staging Web Deploy password is missing or unsupported by this invocation.'
           }
           $exe = $env:MSDEPLOY_EXE
@@ -107,7 +109,7 @@ jobs:
               throw 'Web Deploy client was not prepared.'
           }
           $package = Join-Path $env:RUNNER_TEMP 'neighborhub-snhub-publish'
-          $dest = 'contentPath="{0}",computerName="{1}/msdeploy.axd?site={0}",userName="{2}",password="{3}",authType="Basic",includeAcls="False"' -f $env:DEPLOY_SITE,$env:DEPLOY_SERVER,$env:DEPLOY_USER,$env:DEPLOY_PASSWORD
+          $dest = 'contentPath={0},computerName={1}/msdeploy.axd?site={0},userName={2},password={3},authType=Basic,includeAcls=False' -f $env:DEPLOY_SITE,$env:DEPLOY_SERVER,$env:DEPLOY_USER,$env:DEPLOY_PASSWORD
           $info = [System.Diagnostics.ProcessStartInfo]::new($exe)
           $info.UseShellExecute = $false
           $info.RedirectStandardOutput = $true
@@ -123,8 +125,14 @@ jobs:
           $proc.WaitForExit()
           $output = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
           if ($proc.ExitCode -ne 0) {
-              $errorCode = [regex]::Match($output, '\bERROR_[A-Z0-9_]+\b').Value
-              throw "Staging Web Deploy dry run failed (exit $($proc.ExitCode); $errorCode). No deployment was attempted."
+              # Do not print native output: parser errors may echo the whole destination argument.
+              $reason = switch -Regex ($output) {
+                  '(?im)^Error:\s+Unrecognized argument\b' { 'argument rejected'; break }
+                  '\bERROR_USER_UNAUTHORIZED\b' { 'server reported authorization failure'; break }
+                  '\bERROR_(DESTINATION_NOT_REACHABLE|COULD_NOT_CONNECT_TO_REMOTESVC)\b' { 'remote connection failed'; break }
+                  default { 'no recognized error class' }
+              }
+              throw "Staging Web Deploy dry run failed (exit $($proc.ExitCode); $reason). No files were deployed."
           }
           $summary = [regex]::Match($output, '(?m)^Total changes: [0-9]+[^\r\n]*').Value
           if (!$summary) { throw 'Web Deploy exited successfully without a recognizable plan summary.' }
