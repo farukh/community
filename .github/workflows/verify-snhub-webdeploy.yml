@@ -85,6 +85,7 @@ jobs:
           $web = Join-Path $package 'wwwroot/web'
           New-Item -ItemType Directory -Force $web | Out-Null
           Copy-Item build/web/* $web -Recurse -Force
+          Set-Content -LiteralPath (Join-Path $web 'deployment-revision.txt') -Value "$env:GITHUB_SHA/$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT" -Encoding utf8 -NoNewline
           if (!(Test-Path (Join-Path $package 'communityApi.dll'))) { throw 'API DLL not found.' }
           $html = Get-Content -Raw (Join-Path $web 'index.html')
           if ($html -notmatch '<base href="/web/">') { throw 'Wrong web base path.' }
@@ -135,7 +136,8 @@ jobs:
               $info.RedirectStandardOutput = $true
               $info.RedirectStandardError = $true
               $info.Environment.Remove('DEPLOY_PASSWORD') | Out-Null
-              foreach ($arg in @('-verb:sync', "-source:contentPath=$package", "-dest:$dest", '-enableRule:DoNotDeleteRule',
+              foreach ($arg in @('-verb:sync', "-source:contentPath=$package", "-dest:$dest", '-enableRule:DoNotDeleteRule', '-useChecksum',
+                  '-disableLink:AppPoolExtension', '-disableLink:ContentExtension', '-disableLink:CertificateExtension',
                   '-skip:objectName=filePath,absolutePath=(?i)(appsettings(?:\.[^\\/]*)?\.json|web\.config|app_offline\.htm)$')) {
                   $info.ArgumentList.Add($arg)
               }
@@ -176,34 +178,71 @@ jobs:
           Invoke-StagingSync $false
           'Staging sync completed. Checking the live web and API next.' >> $env:GITHUB_STEP_SUMMARY
 
-      - name: Verify deployed web bytes and reminder API contract
+      - name: Verify live staging revision, bundle and API
         if: inputs.mode == 'deploy'
         run: |
           $ErrorActionPreference = 'Stop'
-          $root = 'https://snhub.runasp.net'
-          $package = Join-Path $env:RUNNER_TEMP 'neighborhub-snhub-publish'
-          $file = 'wwwroot/web/main.dart.js'
-          $expected = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $package $file)).Hash
-          $download = Join-Path $env:RUNNER_TEMP 'snhub-deployed-main.dart.js'
-          $keys = @('dayBeforeMessage','dayBeforeMinutes','noDefaultBlockMessage','noDefaultBlockMinutes','supplyDayMessage','supplyDayMinutes')
-          for ($attempt = 1; $attempt -le 12; $attempt++) {
-              $query = "?verification=$($env:GITHUB_SHA)-$($env:GITHUB_RUN_ID)-$attempt"
-              try {
-                  $page = Invoke-WebRequest -Uri "$root/web/$query" -MaximumRedirection 0 -TimeoutSec 15
-                  if ($page.StatusCode -ne 200 -or $page.Content -notmatch '<base href="/web/">') { throw 'Web entry not ready.' }
-                  Invoke-WebRequest -Uri "$root/web/main.dart.js$query" -MaximumRedirection 0 -TimeoutSec 25 -OutFile $download
-                  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash -cne $expected) { throw 'Live web bundle does not match the build.' }
-                  $response = Invoke-WebRequest -Uri "$root/api/water-supply/reminder-settings$query" -MaximumRedirection 0 -TimeoutSec 15
-                  if ($response.StatusCode -ne 200) { throw 'Reminder API not ready.' }
-                  $settings = ConvertFrom-Json -InputObject $response.Content -AsHashtable
-                  foreach ($key in $keys) {
-                      if (!$settings.ContainsKey($key)) { throw 'Reminder API contract mismatch.' }
-                  }
-                  'Verified live snhub web bundle SHA-256 and reminder API contract.' >> $env:GITHUB_STEP_SUMMARY
-                  exit 0
-              } catch {
-                  Write-Host "Staging post-deploy verification not ready (attempt $attempt of 12)."
-                  if ($attempt -lt 12) { Start-Sleep -Seconds 10 }
-              }
-          }
-          throw 'Staging verification failed after sync. Check the app pool, maintenance file, and known-good deployment; do not release Android.'
+          $PSNativeCommandUseErrorActionPreference = $true
+          @'
+          import concurrent.futures
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import time
+          import urllib.error
+          import urllib.request
+
+          BASE = "https://snhub.runasp.net"
+          rev = "/".join(os.environ[k] for k in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
+          bundle = Path(os.environ["RUNNER_TEMP"], "neighborhub-snhub-publish", "wwwroot", "web", "main.dart.js")
+          expected_hash = hashlib.sha256(bundle.read_bytes()).hexdigest()
+          expected_keys = {"dayBeforeMessage", "dayBeforeMinutes", "noDefaultBlockMessage",
+                           "noDefaultBlockMinutes", "supplyDayMessage", "supplyDayMinutes"}
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          def check(path, validate, attempt):
+              request = urllib.request.Request(f"{BASE}{path}?verify={rev.replace('/', '-')}-{attempt}",
+                  headers={"Cache-Control": "no-cache", "Accept-Encoding": "identity"})
+              try:
+                  with urllib.request.build_opener(NoRedirect).open(request, timeout=15) as response:
+                      if response.status != 200:
+                          return False, f"HTTP {response.status}"
+                      return validate(response.read())
+              except urllib.error.HTTPError as exc:
+                  return False, f"HTTP {exc.code}"
+              except (OSError, ValueError) as exc:
+                  return False, type(exc).__name__
+
+          def bundle_check(data):
+              actual_hash = hashlib.sha256(data).hexdigest()
+              return actual_hash == expected_hash, f"served SHA-256: {actual_hash}"
+
+          def api_check(data):
+              payload = json.loads(data)
+              return isinstance(payload, dict) and expected_keys.issubset(payload), "reminder settings JSON contract"
+
+          checks = (
+              ("/web/", lambda data: (b'<base href="/web/">' in data, "Flutter web entry")),
+              ("/web/deployment-revision.txt", lambda data: (data == rev.encode("ascii"), "exact run revision")),
+              ("/web/main.dart.js", bundle_check),
+              ("/api/water-supply/reminder-settings", api_check),
+          )
+          print(f"Expected web bundle SHA-256: {expected_hash}", flush=True)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              for attempt in range(1, 7):
+                  results = list(pool.map(lambda item: check(*item, attempt), checks))
+                  for (path, _), (ok, detail) in zip(checks, results):
+                      print(f"Attempt {attempt} {path}: {'PASS' if ok else 'FAIL'} ({detail})", flush=True)
+                  if all(ok for ok, _ in results):
+                      with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+                          output.write("Verified staging run marker, live web bundle SHA-256, and reminder API.\n")
+                      break
+                  if attempt < 6:
+                      time.sleep(10)
+              else:
+                  raise SystemExit("Staging verification failed. See individual results above.")
+          '@ | python -
