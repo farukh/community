@@ -1,0 +1,58 @@
+name: Diagnose Web Deploy client only
+on:
+  push:
+    branches: [diagnostics/webdeploy-client-layout]
+    paths: ['.github/workflows/diagnose-webdeploy-client.yml']
+permissions: {}
+jobs:
+  inspect-package:
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/diagnostics/webdeploy-client-layout'
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - name: Inspect verified Microsoft package without a deployment target
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = Join-Path $env:RUNNER_TEMP 'webdeploy.msi'
+          Invoke-WebRequest 'https://download.microsoft.com/download/webdeploy_amd64_en-US.msi' -OutFile $pkg
+          if ((Get-FileHash $pkg -Algorithm SHA256).Hash -ine 'cd6228e4c947ccbdaea0331a7f2a66b8c523664e55471478c2c0664f6bcefe92') {
+              throw 'Unexpected Web Deploy installer hash.'
+          }
+          $signature = Get-AuthenticodeSignature $pkg
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
+              throw 'Web Deploy installer signature failed verification.'
+          }
+          # Administrative extraction stages the client files without installing IIS components.
+          $target = Join-Path $env:RUNNER_TEMP 'neighborhub-webdeploy'
+          $log = Join-Path $env:RUNNER_TEMP 'neighborhub-webdeploy-msi.log'
+          New-Item -ItemType Directory -Force $target | Out-Null
+          $args = @('/a', ('"' + $pkg + '"'), ('TARGETDIR="' + $target + '"'), '/qn', '/norestart', '/L*v', ('"' + $log + '"'))
+          $extract = Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
+          if ($extract.ExitCode -notin @(0, 3010)) {
+              if (Test-Path $log) {
+                  Select-String -Path $log -Pattern 'Action ended .*: [A-Za-z0-9_]+\. Return value 3\.' |
+                      Select-Object -Last 5 | ForEach-Object {
+                          if ($_.Line -match ': ([A-Za-z0-9_]+)\. Return value 3\.') {
+                              Write-Warning "Failed MSI action: $($Matches[1])"
+                          }
+                      }
+              }
+              throw "Web Deploy client extraction failed: $($extract.ExitCode)"
+          }
+          $files = @(Get-ChildItem -LiteralPath $target -Recurse -Force -File)
+          Write-Host "Extracted file count: $($files.Count)"
+          $files | Group-Object Extension | Select-Object Name, Count | Format-Table -AutoSize
+          $exe = @($files | Where-Object Name -ieq 'msdeploy.exe')
+          Write-Host "Web Deploy executable candidates: $($exe.Count)"
+          foreach ($file in $exe) {
+              $relative = [IO.Path]::GetRelativePath($target, $file.FullName)
+              $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
+              Write-Host "Candidate: $relative; signature: $($sig.Status); version: $($file.VersionInfo.FileVersionRaw)"
+          }
+          if ($exe.Count -eq 0) {
+              $files | Select-Object -First 24 | ForEach-Object {
+                  Write-Host ([IO.Path]::GetRelativePath($target, $_.FullName))
+              }
+              throw 'No msdeploy.exe was staged by administrative extraction.'
+          }
