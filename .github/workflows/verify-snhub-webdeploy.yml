@@ -1,7 +1,18 @@
-name: Verify snhub Web Deploy
+name: Verify or deploy snhub web and API
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview changes or publish to staging only
+        type: choice
+        options: [preview, deploy]
+        required: true
+        default: preview
+      staging_backup_and_migrations_checked:
+        description: Confirm a fresh db86872 backup and review migrations for this revision
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -11,8 +22,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  dry-run:
-    if: github.ref == 'refs/heads/main'
+  staging:
+    if: github.ref == 'refs/heads/main' && github.repository_id == '1375466867'
     runs-on: windows-2025
     timeout-minutes: 40
     defaults:
@@ -85,8 +96,10 @@ jobs:
               Where-Object { $_.Name -match '^(appsettings(?:\..*)?\.json|web\.config|app_offline\.htm)$' } |
               Remove-Item -Force
 
-      - name: Plan the staging changes without publishing
+      - name: Preview changes and publish only if explicitly requested
         env:
+          MODE: ${{ inputs.mode }}
+          BACKUP_AND_MIGRATIONS_CHECKED: ${{ inputs.staging_backup_and_migrations_checked }}
           DEPLOY_SERVER: ${{ secrets.SNHUB_WEBDEPLOY_SERVER }}
           DEPLOY_SITE: ${{ secrets.SNHUB_WEBDEPLOY_SITE }}
           DEPLOY_USER: ${{ secrets.SNHUB_WEBDEPLOY_USER }}
@@ -94,6 +107,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:GITHUB_REF -cne 'refs/heads/main' -or
+              $env:GITHUB_REPOSITORY_ID -cne '1375466867' -or
               $env:DEPLOY_SITE -cne 'site117081' -or
               $env:DEPLOY_USER -cne 'site117081' -or
               $env:DEPLOY_SERVER -cne 'https://site117081.siteasp.net:8172') {
@@ -110,33 +124,86 @@ jobs:
           }
           $package = Join-Path $env:RUNNER_TEMP 'neighborhub-snhub-publish'
           $dest = 'contentPath={0},computerName={1}/msdeploy.axd?site={0},userName={2},password={3},authType=Basic,includeAcls=False' -f $env:DEPLOY_SITE,$env:DEPLOY_SERVER,$env:DEPLOY_USER,$env:DEPLOY_PASSWORD
-          $info = [System.Diagnostics.ProcessStartInfo]::new($exe)
-          $info.UseShellExecute = $false
-          $info.RedirectStandardOutput = $true
-          $info.RedirectStandardError = $true
-          $info.Environment.Remove('DEPLOY_PASSWORD') | Out-Null
-          foreach ($arg in @('-verb:sync', "-source:contentPath=$package", "-dest:$dest", '-whatif', '-enableRule:DoNotDeleteRule',
-              '-skip:objectName=filePath,absolutePath=(?i)(appsettings(?:\.[^\\/]*)?\.json|web\.config|app_offline\.htm)$')) {
-              $info.ArgumentList.Add($arg)
+          if ($env:MODE -cnotin @('preview', 'deploy')) { throw 'Select preview or deploy.' }
+          if ($env:MODE -ceq 'deploy' -and $env:BACKUP_AND_MIGRATIONS_CHECKED -cne 'true') {
+              throw 'Confirm the staging backup and migration checks before deploying.'
           }
-          $proc = [System.Diagnostics.Process]::Start($info)
-          $stdout = $proc.StandardOutput.ReadToEndAsync()
-          $stderr = $proc.StandardError.ReadToEndAsync()
-          $proc.WaitForExit()
-          $output = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
-          if ($proc.ExitCode -ne 0) {
-              # Do not print native output: parser errors may echo the whole destination argument.
-              $reason = switch -Regex ($output) {
-                  '(?im)^Error:\s+Unrecognized argument\b' { 'argument rejected'; break }
-                  '\bERROR_USER_UNAUTHORIZED\b' { 'server reported authorization failure'; break }
-                  '\bERROR_(DESTINATION_NOT_REACHABLE|COULD_NOT_CONNECT_TO_REMOTESVC)\b' { 'remote connection failed'; break }
-                  default { 'no recognized error class' }
+
+          function Invoke-StagingSync([bool]$Preview) {
+              $info = [System.Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.RedirectStandardOutput = $true
+              $info.RedirectStandardError = $true
+              $info.Environment.Remove('DEPLOY_PASSWORD') | Out-Null
+              foreach ($arg in @('-verb:sync', "-source:contentPath=$package", "-dest:$dest", '-enableRule:DoNotDeleteRule',
+                  '-skip:objectName=filePath,absolutePath=(?i)(appsettings(?:\.[^\\/]*)?\.json|web\.config|app_offline\.htm)$')) {
+                  $info.ArgumentList.Add($arg)
               }
-              throw "Staging Web Deploy dry run failed (exit $($proc.ExitCode); $reason). No files were deployed."
+              if ($Preview) { $info.ArgumentList.Add('-whatif') }
+              else { $info.ArgumentList.Add('-enableRule:AppOffline') }
+              $proc = [System.Diagnostics.Process]::Start($info)
+              $stdout = $proc.StandardOutput.ReadToEndAsync()
+              $stderr = $proc.StandardError.ReadToEndAsync()
+              $proc.WaitForExit()
+              $output = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
+              if ($proc.ExitCode -ne 0) {
+                  # Do not print native output; parser errors can echo the secret.
+                  $reason = switch -Regex ($output) {
+                      '(?im)^Error:\s+Unrecognized argument\b' { 'argument rejected'; break }
+                      '\bERROR_USER_UNAUTHORIZED\b' { 'authorization failed'; break }
+                      '\bERROR_(DESTINATION_NOT_REACHABLE|COULD_NOT_CONNECT_TO_REMOTESVC)\b' { 'remote connection failed'; break }
+                      '\bERROR_FILE_IN_USE\b' { 'file locked'; break }
+                      default { 'no recognized error class' }
+                  }
+                  $phase = if ($Preview) { 'preview; no changes made' } else { 'publish; check staging for partial changes or maintenance mode' }
+                  throw "Staging Web Deploy failed ($phase; exit $($proc.ExitCode); $reason)."
+              }
+              $summary = [regex]::Match($output, '(?m)^Total changes: [0-9]+[^\r\n]*').Value
+              if ($Preview -and !$summary) { throw 'Preview exited without a recognized plan summary.' }
+              if ($summary -match '^Total changes: \d+ \(\d+ added, (\d+) deleted, \d+ updated, \d+ parameters changed, \d+ bytes copied\)$') {
+                  if ($Preview -and $Matches[1] -ne '0') { throw 'Refusing a plan that reports deletions.' }
+                  $summary >> $env:GITHUB_STEP_SUMMARY
+              } elseif ($Preview) {
+                  throw 'Cannot verify that the preview excludes deletions.'
+              }
           }
-          $summary = [regex]::Match($output, '(?m)^Total changes: [0-9]+[^\r\n]*').Value
-          if (!$summary) { throw 'Web Deploy exited successfully without a recognizable plan summary.' }
-          'Staging API + web dry run passed. No files were deployed.' >> $env:GITHUB_STEP_SUMMARY
-          if ($summary -match '^Total changes: \d+ \(\d+ added, \d+ deleted, \d+ updated, \d+ parameters changed, \d+ bytes copied\)$') {
-              $summary >> $env:GITHUB_STEP_SUMMARY
+
+          Invoke-StagingSync $true
+          if ($env:MODE -ceq 'preview') {
+              'Staging API + web preview passed. No files were deployed.' >> $env:GITHUB_STEP_SUMMARY
+              exit 0
           }
+          Invoke-StagingSync $false
+          'Staging sync completed. Checking the live web and API next.' >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Verify deployed web bytes and reminder API contract
+        if: inputs.mode == 'deploy'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'https://snhub.runasp.net'
+          $package = Join-Path $env:RUNNER_TEMP 'neighborhub-snhub-publish'
+          $file = 'wwwroot/web/main.dart.js'
+          $expected = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $package $file)).Hash
+          $download = Join-Path $env:RUNNER_TEMP 'snhub-deployed-main.dart.js'
+          $keys = @('dayBeforeMessage','dayBeforeMinutes','noDefaultBlockMessage','noDefaultBlockMinutes','supplyDayMessage','supplyDayMinutes')
+          for ($attempt = 1; $attempt -le 12; $attempt++) {
+              $query = "?verification=$($env:GITHUB_SHA)-$($env:GITHUB_RUN_ID)-$attempt"
+              try {
+                  $page = Invoke-WebRequest -Uri "$root/web/$query" -MaximumRedirection 0 -TimeoutSec 15
+                  if ($page.StatusCode -ne 200 -or $page.Content -notmatch '<base href="/web/">') { throw 'Web entry not ready.' }
+                  Invoke-WebRequest -Uri "$root/web/main.dart.js$query" -MaximumRedirection 0 -TimeoutSec 25 -OutFile $download
+                  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash -cne $expected) { throw 'Live web bundle does not match the build.' }
+                  $response = Invoke-WebRequest -Uri "$root/api/water-supply/reminder-settings$query" -MaximumRedirection 0 -TimeoutSec 15
+                  if ($response.StatusCode -ne 200) { throw 'Reminder API not ready.' }
+                  $settings = ConvertFrom-Json -InputObject $response.Content -AsHashtable
+                  foreach ($key in $keys) {
+                      if (!$settings.ContainsKey($key)) { throw 'Reminder API contract mismatch.' }
+                  }
+                  'Verified live snhub web bundle SHA-256 and reminder API contract.' >> $env:GITHUB_STEP_SUMMARY
+                  exit 0
+              } catch {
+                  Write-Host "Staging post-deploy verification not ready (attempt $attempt of 12)."
+                  if ($attempt -lt 12) { Start-Sleep -Seconds 10 }
+              }
+          }
+          throw 'Staging verification failed after sync. Check the app pool, maintenance file, and known-good deployment; do not release Android.'
