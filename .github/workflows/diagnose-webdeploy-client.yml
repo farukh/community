@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
-      - name: Isolate Web Deploy command parsing using temporary local folders
+      - name: Verify quotes are preserved in a local Web Deploy plan
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -19,41 +19,34 @@ jobs:
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
               throw 'Invalid client signature.'
           }
-          $root = Join-Path $env:RUNNER_TEMP 'neighborhub-argument-test'
-          $src = Join-Path $root 'source'
-          $dst = Join-Path $root 'destination'
-          New-Item -ItemType Directory -Force -Path $src,$dst | Out-Null
+          $root = Join-Path $env:RUNNER_TEMP 'neighborhub-quoted-value-test'
+          $src = Join-Path $root 'source with spaces'
+          New-Item -ItemType Directory -Force -Path $src | Out-Null
           Set-Content -LiteralPath (Join-Path $src 'sample.txt') -Value 'local smoke test'
-          Set-Content -LiteralPath (Join-Path $src 'web.config') -Value 'protected file fixture'
-          $plain = "-dest:contentPath=$dst"
-          $quoted = '-dest:contentPath="{0}",includeAcls="False"' -f $dst
-          $unquotedOptions = "-dest:contentPath=$dst,includeAcls=False"
-          $rule = '-enableRule:DoNotDeleteRule'
+          Set-Content -LiteralPath (Join-Path $src 'web.config') -Value 'protected fixture'
           $skip = '-skip:objectName=filePath,absolutePath=(?i)(appsettings(?:\.[^\\/]*)?\.json|web\.config|app_offline\.htm)$'
-          $trials = [ordered]@{
-              baseline = @($plain)
-              quotedProvider = @($quoted)
-              unquotedProvider = @($unquotedOptions)
-              noDelete = @($plain,$rule)
-              skipConfig = @($plain,$skip)
-              combined = @($quoted,$rule,$skip)
-              unquotedCombined = @($unquotedOptions,$rule,$skip)
-          }
-          foreach ($test in $trials.GetEnumerator()) {
-              $child = [Diagnostics.ProcessStartInfo]::new($exe)
-              $child.UseShellExecute = $false
-              $child.RedirectStandardOutput = $true
-              $child.RedirectStandardError = $true
-              foreach ($flag in (@('-verb:sync',"-source:contentPath=$src",'-whatif') + $test.Value)) { $child.ArgumentList.Add($flag) }
-              $proc = [Diagnostics.Process]::Start($child)
+          $trials = @('plain','spaces and punctuation=+!@#%&','comma, equals= and spaces',"apostrophe's and spaces",'non-ASCII café')
+          foreach ($fixture in $trials) {
+              $dst = Join-Path $root $fixture
+              New-Item -ItemType Directory -Force -Path $dst | Out-Null
+              $pi = [Diagnostics.ProcessStartInfo]::new($exe)
+              $pi.UseShellExecute = $false
+              $pi.RedirectStandardOutput = $true
+              $pi.RedirectStandardError = $true
+              # Raw Arguments keeps quotes on provider values, not around the entire switch.
+              $pi.Arguments = '-verb:sync -source:contentPath="{0}" -dest:contentPath="{1}",includeAcls="False" -whatif -enableRule:DoNotDeleteRule {2}' -f $src,$dst,$skip
+              $p = [Diagnostics.Process]::Start($pi)
               try {
-                  $out = $proc.StandardOutput.ReadToEndAsync()
-                  $err = $proc.StandardError.ReadToEndAsync()
-                  if (-not $proc.WaitForExit(15000)) { $proc.Kill($true); throw 'Local dry-run command timed out.' }
-                  Write-Host "Trial $($test.Key): exit $($proc.ExitCode)"
-                  $joined = $out.GetAwaiter().GetResult() + [Environment]::NewLine + $err.GetAwaiter().GetResult()
-                  ($joined -split '\r?\n' | Select-Object -First 15) | ForEach-Object { Write-Host "  | $_" }
-                  if ($test.Key -eq 'baseline' -and ($proc.ExitCode -ne 0 -or $joined -notmatch 'sample\.txt')) { throw 'Baseline did not produce a local plan.' }
-              } finally { $proc.Dispose() }
-              if (@(Get-ChildItem -LiteralPath $dst -Force).Count -ne 0) { throw 'Local dry-run destination changed.' }
+                  $out = $p.StandardOutput.ReadToEndAsync()
+                  $err = $p.StandardError.ReadToEndAsync()
+                  if (-not $p.WaitForExit(15000)) { $p.Kill($true); throw 'Local test timed out.' }
+                  $result = $out.GetAwaiter().GetResult() + [Environment]::NewLine + $err.GetAwaiter().GetResult()
+                  Write-Host "Fixture [$fixture] exit $($p.ExitCode)"
+                  $result -split '\r?\n' | Select-Object -First 12 | ForEach-Object { Write-Host "  | $_" }
+                  $expected = "Adding file ($dst\sample.txt)."
+                  if ($p.ExitCode -ne 0 -or -not $result.Contains($expected) -or $result -notmatch '(?im)web\.config\) skipped' -or
+                      @(Get-ChildItem -LiteralPath $dst -Force).Count -ne 0) {
+                      throw "Local no-write plan failed for fixture [$fixture]."
+                  }
+              } finally { $p.Dispose() }
           }
