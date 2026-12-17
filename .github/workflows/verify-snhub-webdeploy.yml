@@ -23,59 +23,33 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Locate or extract the Microsoft Web Deploy client
+      - name: Verify the runner-installed Microsoft Web Deploy client
         run: |
           $ErrorActionPreference = 'Stop'
-          $installed = @(
-              Get-ChildItem "$env:ProgramFiles\IIS\Microsoft Web Deploy *\msdeploy.exe" -ErrorAction SilentlyContinue
-              Get-ChildItem "${env:ProgramFiles(x86)}\IIS\Microsoft Web Deploy *\msdeploy.exe" -ErrorAction SilentlyContinue
-          ) | Where-Object {
-              $_.VersionInfo.FileVersionRaw -ge [version]'10.0.2001.0'
-          } | Sort-Object { $_.VersionInfo.FileVersionRaw } -Descending | Select-Object -First 1
-          if ($installed) {
-              $sig = Get-AuthenticodeSignature $installed.FullName
-              if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match 'CN=Microsoft Corporation(?:,|$)') {
-                  "MSDEPLOY_EXE=$($installed.FullName)" >> $env:GITHUB_ENV
-                  Write-Host 'Using the signed Web Deploy client already on the runner.'
-                  exit 0
-              }
-          }
-          $pkg = Join-Path $env:RUNNER_TEMP 'webdeploy.msi'
-          Invoke-WebRequest 'https://download.microsoft.com/download/webdeploy_amd64_en-US.msi' -OutFile $pkg
-          if ((Get-FileHash $pkg -Algorithm SHA256).Hash -ine 'cd6228e4c947ccbdaea0331a7f2a66b8c523664e55471478c2c0664f6bcefe92') {
-              throw 'Unexpected Web Deploy installer hash.'
-          }
-          $signature = Get-AuthenticodeSignature $pkg
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
-              throw 'Web Deploy installer signature failed verification.'
-          }
-          # Administrative extraction stages the client files without installing IIS components.
-          $target = Join-Path $env:RUNNER_TEMP 'neighborhub-webdeploy'
-          $log = Join-Path $env:RUNNER_TEMP 'neighborhub-webdeploy-msi.log'
-          New-Item -ItemType Directory -Force $target | Out-Null
-          $args = @('/a', ('"' + $pkg + '"'), ('TARGETDIR="' + $target + '"'), '/qn', '/norestart', '/L*v', ('"' + $log + '"'))
-          $extract = Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
-          if ($extract.ExitCode -notin @(0, 3010)) {
-              if (Test-Path $log) {
-                  Select-String -Path $log -Pattern 'Action ended .*: [A-Za-z0-9_]+\. Return value 3\.' |
-                      Select-Object -Last 5 | ForEach-Object {
-                          if ($_.Line -match ': ([A-Za-z0-9_]+)\. Return value 3\.') {
-                              Write-Warning "Failed MSI action: $($Matches[1])"
-                          }
-                      }
-              }
-              throw "Web Deploy client extraction failed: $($extract.ExitCode)"
-          }
-          # The verified MSI contains both x64 and x86 clients. The runner is x64.
+          $PSNativeCommandUseErrorActionPreference = $false
           if ($env:PROCESSOR_ARCHITECTURE -cne 'AMD64') { throw 'Expected an x64 Windows runner.' }
-          $exe = Join-Path $target 'x64\IIS\Microsoft Web Deploy V3\msdeploy.exe'
-          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'The signed package did not stage the expected x64 Web Deploy client.' }
-          $client = Get-AuthenticodeSignature -LiteralPath $exe
-          if ($client.Status -ne 'Valid' -or $client.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
-              throw 'The extracted x64 Web Deploy client failed signature verification.'
+          $exe = Join-Path $env:ProgramFiles 'IIS\Microsoft Web Deploy V3\msdeploy.exe'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) {
+              throw 'The runner image is missing the x64 Web Deploy client.'
+          }
+          $sig = Get-AuthenticodeSignature -LiteralPath $exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
+              throw 'The runner-installed Web Deploy client failed signature verification.'
+          }
+          # Fail before building or reading credentials if the client cannot plan a local sync.
+          $root = Join-Path $env:RUNNER_TEMP 'neighborhub-webdeploy-smoke'
+          $src = Join-Path $root 'source'
+          $dst = Join-Path $root 'destination'
+          New-Item -ItemType Directory -Path $root,$src,$dst | Out-Null
+          Set-Content -LiteralPath (Join-Path $src 'sample.txt') -Value 'local smoke test'
+          $plan = @(& $exe '-verb:sync' "-source:contentPath=$src" "-dest:contentPath=$dst" '-whatif' 2>&1) -join "`n"
+          $code = $LASTEXITCODE
+          if ($code -ne 0 -or $plan -notmatch '(?im)sample\.txt' -or $plan -notmatch '(?m)^Total changes: [1-9]\d*\b' -or
+              @(Get-ChildItem -LiteralPath $dst -Force).Count -ne 0) {
+              throw "The signed Web Deploy client failed its local no-write plan (exit $code)."
           }
           "MSDEPLOY_EXE=$exe" >> $env:GITHUB_ENV
-          Write-Host 'Using the signed x64 Web Deploy client.'
+          Write-Host 'The signed x64 client passed a local no-write plan.'
 
       - name: Build staging API and Flutter web
         env:
