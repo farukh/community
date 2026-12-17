@@ -10,115 +10,50 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
-      - name: Inspect verified Microsoft package without a deployment target
+      - name: Isolate Web Deploy command parsing using temporary local folders
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $pkg = Join-Path $env:RUNNER_TEMP 'webdeploy.msi'
-          Invoke-WebRequest 'https://download.microsoft.com/download/webdeploy_amd64_en-US.msi' -OutFile $pkg
-          if ((Get-FileHash $pkg -Algorithm SHA256).Hash -ine 'cd6228e4c947ccbdaea0331a7f2a66b8c523664e55471478c2c0664f6bcefe92') {
-              throw 'Unexpected Web Deploy installer hash.'
+          $exe = Join-Path $env:ProgramFiles 'IIS\Microsoft Web Deploy V3\msdeploy.exe'
+          $sig = Get-AuthenticodeSignature -LiteralPath $exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
+              throw 'Invalid client signature.'
           }
-          $signature = Get-AuthenticodeSignature $pkg
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') {
-              throw 'Web Deploy installer signature failed verification.'
-          }
-          # Administrative extraction stages the client files without installing IIS components.
-          $target = Join-Path $env:RUNNER_TEMP 'neighborhub-webdeploy'
-          $log = Join-Path $env:RUNNER_TEMP 'neighborhub-webdeploy-msi.log'
-          New-Item -ItemType Directory -Force $target | Out-Null
-          $args = @('/a', ('"' + $pkg + '"'), ('TARGETDIR="' + $target + '"'), '/qn', '/norestart', '/L*v', ('"' + $log + '"'))
-          $extract = Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
-          if ($extract.ExitCode -notin @(0, 3010)) {
-              if (Test-Path $log) {
-                  Select-String -Path $log -Pattern 'Action ended .*: [A-Za-z0-9_]+\. Return value 3\.' |
-                      Select-Object -Last 5 | ForEach-Object {
-                          if ($_.Line -match ': ([A-Za-z0-9_]+)\. Return value 3\.') {
-                              Write-Warning "Failed MSI action: $($Matches[1])"
-                          }
-                      }
-              }
-              throw "Web Deploy client extraction failed: $($extract.ExitCode)"
-          }
-          $files = @(Get-ChildItem -LiteralPath $target -Recurse -Force -File)
-          Write-Host "Extracted file count: $($files.Count)"
-          $files | Group-Object Extension | Select-Object Name, Count | Format-Table -AutoSize
-          $exe = @($files | Where-Object Name -ieq 'msdeploy.exe')
-          Write-Host "Web Deploy executable candidates: $($exe.Count)"
-          foreach ($file in $exe) {
-              $relative = [IO.Path]::GetRelativePath($target, $file.FullName)
-              $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
-              Write-Host "Candidate: $relative; signature: $($sig.Status); version: $($file.VersionInfo.FileVersionRaw)"
-          }
-          if ($exe.Count -eq 0) {
-              $files | Select-Object -First 24 | ForEach-Object {
-                  Write-Host ([IO.Path]::GetRelativePath($target, $_.FullName))
-              }
-              throw 'No msdeploy.exe was staged by administrative extraction.'
-          }
-          # Discover installed clients without modifying the runner.
-          $installedPaths = @(
-              (Join-Path $env:ProgramFiles 'IIS\Microsoft Web Deploy V3\msdeploy.exe'),
-              (Join-Path ${env:ProgramFiles(x86)} 'IIS\Microsoft Web Deploy V3\msdeploy.exe')
-          )
-          foreach ($key in @('HKLM:\SOFTWARE\Microsoft\IIS Extensions\MSDeploy\3','HKLM:\SOFTWARE\WOW6432Node\Microsoft\IIS Extensions\MSDeploy\3')) {
-              $installPath = (Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).InstallPath
-              if ($installPath) { $installedPaths += (Join-Path $installPath 'msdeploy.exe') }
-          }
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          if (Test-Path -LiteralPath $vswhere) {
-              $vs = @(& $vswhere -all -products '*' -requires Microsoft.VisualStudio.Component.WebDeploy -property installationPath)
-              Write-Host "VS instances advertising Web Deploy: $($vs.Count)"
-              $installedPaths += @(& $vswhere -all -products '*' -find '**\msdeploy.exe')
-          }
-          $installedPaths = @($installedPaths | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique)
-          Write-Host "Installed client candidates: $($installedPaths.Count)"
-          $paths = @($installedPaths) + @($exe | ForEach-Object FullName)
-          $smokeRoot = Join-Path $env:RUNNER_TEMP 'webdeploy-local-smoke'
-          $src = Join-Path $smokeRoot 'source'
-          $dst = Join-Path $smokeRoot 'destination'
+          $root = Join-Path $env:RUNNER_TEMP 'neighborhub-argument-test'
+          $src = Join-Path $root 'source'
+          $dst = Join-Path $root 'destination'
           New-Item -ItemType Directory -Force -Path $src,$dst | Out-Null
           Set-Content -LiteralPath (Join-Path $src 'sample.txt') -Value 'local smoke test'
-          $startingAt = (Get-Date).AddSeconds(-1)
-          $passed = 0
-          foreach ($client in $paths) {
-              $file = Get-Item -LiteralPath $client
-              $sig = Get-AuthenticodeSignature -LiteralPath $client
-              Write-Host "Client: $client; file $($file.VersionInfo.FileVersion); product $($file.VersionInfo.ProductVersion); signature $($sig.Status)"
-              if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation(?:,|$)') { continue }
-              $planPassed = $false
-              foreach ($test in @('help','local-whatif')) {
-                  $child = [Diagnostics.ProcessStartInfo]::new($client)
-                  $child.UseShellExecute = $false
-                  $child.RedirectStandardOutput = $true
-                  $child.RedirectStandardError = $true
-                  if ($test -eq 'help') {
-                      $child.ArgumentList.Add('-help')
-                  } else {
-                      foreach ($flag in @('-verb:sync',"-source:contentPath=$src","-dest:contentPath=$dst",'-whatif')) { $child.ArgumentList.Add($flag) }
-                  }
-                  $proc = [Diagnostics.Process]::Start($child)
-                  try {
-                      $out = $proc.StandardOutput.ReadToEndAsync()
-                      $err = $proc.StandardError.ReadToEndAsync()
-                      if (-not $proc.WaitForExit(25000)) {
-                          $proc.Kill($true)
-                          Write-Warning "$test exceeded 25 seconds"
-                          continue
-                      }
-                      $stdout = $out.GetAwaiter().GetResult()
-                      $stderr = $err.GetAwaiter().GetResult()
-                      Write-Host "$test exit=$($proc.ExitCode), hex=$('{0:X8}' -f $proc.ExitCode)"
-                      foreach ($line in (($stdout + [Environment]::NewLine + $stderr) -split '\r?\n' | Select-Object -First 28)) { Write-Host "  | $line" }
-                      if ($test -eq 'local-whatif' -and $proc.ExitCode -eq 0 -and $stdout -match '(?i)sample\.txt') { $planPassed = $true }
-                  } finally { $proc.Dispose() }
-                  if (@(Get-ChildItem -LiteralPath $dst -Force).Count -ne 0) { throw 'Dry-run destination changed.' }
-              }
-              if ($planPassed) { $passed++; Write-Host 'PASS: local no-write plan' }
+          Set-Content -LiteralPath (Join-Path $src 'web.config') -Value 'protected file fixture'
+          $plain = "-dest:contentPath=$dst"
+          $quoted = '-dest:contentPath="{0}",includeAcls="False"' -f $dst
+          $unquotedOptions = "-dest:contentPath=$dst,includeAcls=False"
+          $rule = '-enableRule:DoNotDeleteRule'
+          $skip = '-skip:objectName=filePath,absolutePath=(?i)(appsettings(?:\.[^\\/]*)?\.json|web\.config|app_offline\.htm)$'
+          $trials = [ordered]@{
+              baseline = @($plain)
+              quotedProvider = @($quoted)
+              unquotedProvider = @($unquotedOptions)
+              noDelete = @($plain,$rule)
+              skipConfig = @($plain,$skip)
+              combined = @($quoted,$rule,$skip)
+              unquotedCombined = @($unquotedOptions,$rule,$skip)
           }
-          Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1026,1000; StartTime=$startingAt} -ErrorAction SilentlyContinue |
-              Where-Object Message -match '(?i)msdeploy\.exe' | Select-Object -First 12 | ForEach-Object {
-                  Write-Host "Application event $($_.Id) from $($_.ProviderName)"
-                  ($_.Message -split '\r?\n' | Select-Object -First 28) | ForEach-Object { Write-Host "  | $_" }
-              }
-          if ($passed -eq 0) { throw 'No verified Web Deploy client produced a local no-write plan.' }
+          foreach ($test in $trials.GetEnumerator()) {
+              $child = [Diagnostics.ProcessStartInfo]::new($exe)
+              $child.UseShellExecute = $false
+              $child.RedirectStandardOutput = $true
+              $child.RedirectStandardError = $true
+              foreach ($flag in (@('-verb:sync',"-source:contentPath=$src",'-whatif') + $test.Value)) { $child.ArgumentList.Add($flag) }
+              $proc = [Diagnostics.Process]::Start($child)
+              try {
+                  $out = $proc.StandardOutput.ReadToEndAsync()
+                  $err = $proc.StandardError.ReadToEndAsync()
+                  if (-not $proc.WaitForExit(15000)) { $proc.Kill($true); throw 'Local dry-run command timed out.' }
+                  Write-Host "Trial $($test.Key): exit $($proc.ExitCode)"
+                  $joined = $out.GetAwaiter().GetResult() + [Environment]::NewLine + $err.GetAwaiter().GetResult()
+                  ($joined -split '\r?\n' | Select-Object -First 15) | ForEach-Object { Write-Host "  | $_" }
+                  if ($test.Key -eq 'baseline' -and ($proc.ExitCode -ne 0 -or $joined -notmatch 'sample\.txt')) { throw 'Baseline did not produce a local plan.' }
+              } finally { $proc.Dispose() }
+              if (@(Get-ChildItem -LiteralPath $dst -Force).Count -ne 0) { throw 'Local dry-run destination changed.' }
+          }
