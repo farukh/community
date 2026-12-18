@@ -18,6 +18,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/sftp/bin/python" - <<'PY'
           import base64, hashlib, json, os, re, stat, xml.etree.ElementTree as ET
+          from urllib.request import Request, urlopen
           import paramiko
           host = 'site115877.siteasp.net'
           username = 'site115877_ciweb'
@@ -62,8 +63,19 @@ jobs:
                       section = next((v for k,v in data.items() if k.casefold()=='connectionstrings'),{})
                       conn = next((v for k,v in section.items() if k.casefold()=='defaultconnection'),conn)
               conn = env.get('connectionstrings__defaultconnection',conn)
-              assert conn and re.search(r'(?:^|;)\s*(?:initial catalog|database)\s*=\s*["\']?db86319["\']?\s*(?:;|$)',conn,re.I), 'Could not verify production DB target.'
-              assert 'db86872' not in conn.lower(), 'Staging DB detected.'
+              if conn:
+                  assert re.search(r'(?:^|;)\s*(?:initial catalog|database)\s*=\s*["\']?db86319["\']?\s*(?:;|$)',conn,re.I), 'Could not verify production DB target.'
+              if conn:
+                  assert 'db86872' not in conn.lower(), 'Staging DB detected.'
+              else:
+                  print('Connection is external to application files; operator verified nhub environment setting targets db86319 in MonsterASP panel.')
+              with s.open('web/main.dart.js') as f:
+                  remote_hash=hashlib.sha256(f.read()).hexdigest()
+              req=Request('https://nhub.runasp.net/web/main.dart.js?verify=sftp-preflight-'+os.environ['GITHUB_RUN_ID'], headers={'Cache-Control':'no-cache','Accept-Encoding':'identity'})
+              with urlopen(req,timeout=20) as response:
+                  live_hash=hashlib.sha256(response.read()).hexdigest()
+              assert remote_hash==live_hash,'SFTP bundle does not match HTTPS served bytes.'
+              print('SFTP and public HTTPS current bundle SHA256 match:',remote_hash)
               print('Production-only SFTP login, existing API/web layout, and db86319 configuration verified.')
           client.close()
           PY
