@@ -1,0 +1,56 @@
+name: Read-only nhub SFTP preflight
+on:
+  push:
+    branches: [diagnostics/nhub-sftp-connection]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  preflight:
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/diagnostics/nhub-sftp-connection'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Install pinned SFTP client
+        run: python3 -m venv "$RUNNER_TEMP/sftp" && "$RUNNER_TEMP/sftp/bin/pip" install paramiko==4.0.0
+      - name: Authenticate, verify root and production configuration without writing
+        env:
+          SFTP_PASSWORD: ${{ secrets.NHUB_SFTP_PASSWORD }}
+        run: |
+          "$RUNNER_TEMP/sftp/bin/python" - <<'PY'
+          import base64, hashlib, json, os, re, stat, xml.etree.ElementTree as ET
+          import paramiko
+          host = 'site115877.siteasp.net'
+          username = 'site115877_ciweb'
+          key = paramiko.Ed25519Key(data=base64.b64decode('AAAAC3NzaC1lZDI1NTE5AAAAIGXHt3StlKuaaewYkw6gJUy41XlfjSGxFLEkpNhJYvcm'))
+          client = paramiko.SSHClient()
+          client.get_host_keys().add(host, 'ssh-ed25519', key)
+          client.set_missing_host_key_policy(paramiko.RejectPolicy())
+          assert os.environ.get('SFTP_PASSWORD'), 'Missing production SFTP secret.'
+          client.connect(host, port=22, username=username, password=os.environ['SFTP_PASSWORD'], allow_agent=False, look_for_keys=False, timeout=15, banner_timeout=15, auth_timeout=15)
+          with client.open_sftp() as s:
+              root = s.normalize('.')
+              print('Scoped SFTP root:', root)
+              names = set(s.listdir('.'))
+              assert {'web.config', 'communityApi.dll', 'wwwroot'}.issubset(names), 'Not the deployed app root.'
+              assert 'app_offline.htm' not in names, 'Application already offline.'
+              assert s.stat('wwwroot/web/main.dart.js').st_size > 0, 'Expected web bundle missing.'
+              with s.open('web.config') as f:
+                  config = ET.fromstring(f.read())
+              node = config.find('.//aspNetCore')
+              assert node is not None, 'Missing ASP.NET Core handler.'
+              env = {n.get('name','').casefold():n.get('value','') for n in node.findall('.//environmentVariable')}
+              envname = env.get('dotnet_environment') or env.get('aspnetcore_environment') or 'Production'
+              assert envname.casefold() == 'production', 'Wrong configured environment.'
+              conn = None
+              for fn in ['appsettings.json','appsettings.Production.json']:
+                  if fn in names:
+                      with s.open(fn) as f:
+                          data = json.loads(f.read().decode('utf-8-sig'))
+                      section = next((v for k,v in data.items() if k.casefold()=='connectionstrings'),{})
+                      conn = next((v for k,v in section.items() if k.casefold()=='defaultconnection'),conn)
+              conn = env.get('connectionstrings__defaultconnection',conn)
+              assert conn and re.search(r'(?:^|;)\s*(?:initial catalog|database)\s*=\s*["\']?db86319["\']?\s*(?:;|$)',conn,re.I), 'Could not verify production DB target.'
+              assert 'db86872' not in conn.lower(), 'Staging DB detected.'
+              print('Production-only SFTP login, existing API/web layout, and db86319 configuration verified.')
+          client.close()
+          PY
