@@ -13,7 +13,7 @@ jobs:
   release:
     if: github.repository_id == '1375466867' && github.ref == 'refs/heads/release/nhub-sftp-24' && github.run_attempt == 1
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -34,7 +34,8 @@ jobs:
         env:
           SFTP_PASSWORD: ${{ secrets.NHUB_SFTP_PASSWORD }}
         run: |
-          "$RUNNER_TEMP/sftp/bin/python" tools/release/deploy_nhub_sftp.py prepare "$RUNNER_TEMP/nhub-package" "$RUNNER_TEMP/nhub-rollback"
+          "$RUNNER_TEMP/sftp/bin/python" -m py_compile tools/release/deploy_nhub_sftp.py
+          "$RUNNER_TEMP/sftp/bin/python" -u tools/release/deploy_nhub_sftp.py prepare "$RUNNER_TEMP/nhub-package" "$RUNNER_TEMP/nhub-rollback"
       - name: Retain private binary and static rollback package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -46,4 +47,4 @@ jobs:
         env:
           SFTP_PASSWORD: ${{ secrets.NHUB_SFTP_PASSWORD }}
         run: |
-          "$RUNNER_TEMP/sftp/bin/python" tools/release/deploy_nhub_sftp.py deploy "$RUNNER_TEMP/nhub-package" "$RUNNER_TEMP/nhub-rollback"
+          "$RUNNER_TEMP/sftp/bin/python" -u tools/release/deploy_nhub_sftp.py deploy "$RUNNER_TEMP/nhub-package" "$RUNNER_TEMP/nhub-rollback"
