@@ -1,6 +1,7 @@
 """One-release nhub-only SFTP deployment. Run only after verified backup/migrations."""
 import base64
 import hashlib
+import io
 import json
 import os
 import posixpath
@@ -45,8 +46,10 @@ def status(path):
         return err.code
 
 def get(sftp, path):
-    with sftp.open(path, "rb") as f:
-        return f.read()
+    # Pipelined reads avoid one network round trip for every 32 KiB block.
+    buf = io.BytesIO()
+    sftp.getfo(path, buf, prefetch=True, max_concurrent_prefetch_requests=32)
+    return buf.getvalue()
 
 def exists(sftp, path):
     try:
@@ -66,9 +69,7 @@ def put(sftp, path, data):
             assert stat.S_ISDIR(sftp.lstat(current).st_mode), "Not a directory: " + current
     if exists(sftp,path):
         assert stat.S_ISREG(sftp.lstat(path).st_mode), "Not a plain file: " + path
-    with sftp.open(path, "wb") as f:
-        f.set_pipelined(True)
-        f.write(data)
+    sftp.putfo(io.BytesIO(data), path, file_size=len(data), confirm=True)
     assert sha(get(sftp,path)) == sha(data), "SFTP readback mismatch: " + path
 
 def connect():
@@ -79,6 +80,7 @@ def connect():
     client.connect(HOST, port=22, username=USER, password=os.environ["SFTP_PASSWORD"],
                    look_for_keys=False, allow_agent=False, timeout=15, banner_timeout=15, auth_timeout=15)
     s = client.open_sftp()
+    s.get_channel().settimeout(90)
     assert s.normalize(".") == "/", "Unexpected scoped root."
     assert {"web.config","appsettings.json","web","communityApi.dll"}.issubset(set(s.listdir("."))), "Wrong app root."
     return client, s
@@ -116,7 +118,10 @@ def prepare(s, files, backup):
     before = current_live(s)
     backup.mkdir()
     change = {}
-    for path, src in files.items():
+    print("Preparing rollback for", len(files), "package files.", flush=True)
+    for index, (path, src) in enumerate(files.items(), 1):
+        if index == 1 or index % 20 == 0:
+            print(f"Backup progress: {index}/{len(files)} files", flush=True)
         old = get(s,path) if exists(s,path) else None
         new = src.read_bytes()
         if old is not None and sha(old) == sha(new):
@@ -164,13 +169,18 @@ def deploy(s, files, backup):
     change=manifest["changes"]
     assert current_live(s)==manifest["before_web"], "Web changed since backup."
     assert not exists(s,"app_offline.htm")
-    for path, hashes in change.items():
+    print("Revalidating", len(change), "changed files before maintenance.", flush=True)
+    for index, (path, hashes) in enumerate(change.items(), 1):
+        if index == 1 or index % 20 == 0:
+            print(f"Revalidation progress: {index}/{len(change)} files", flush=True)
         old=sha(get(s,path)) if exists(s,path) else None
         assert old==hashes["old"] and sha(files[path].read_bytes())==hashes["new"], "Package or site drift."
     attempted=[]
     try:
         offline(s)
-        for path in change:
+        for index, path in enumerate(change, 1):
+            if index == 1 or index % 20 == 0:
+                print(f"Upload progress: {index}/{len(change)} files", flush=True)
             attempted.append(path)
             put(s,path,files[path].read_bytes())
         remove_own_marker(s)
