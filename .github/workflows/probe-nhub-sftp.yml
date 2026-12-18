@@ -1,0 +1,26 @@
+name: Probe nhub encrypted deployment transport
+on:
+  push:
+    branches: [diagnostics/nhub-sftp-connection]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/diagnostics/nhub-sftp-connection'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Observe public network identity without credentials
+        run: |
+          set -eu
+          host=site115877.siteasp.net
+          getent ahosts "$host"
+          echo "SFTP host keys (observed only, not trusted yet):"
+          if ssh-keyscan -T 10 -p 22 -t ed25519,ecdsa,rsa "$host" > "$RUNNER_TEMP/nhub-ssh-keys" 2>/dev/null && test -s "$RUNNER_TEMP/nhub-ssh-keys"; then
+            ssh-keygen -lf "$RUNNER_TEMP/nhub-ssh-keys"
+            cat "$RUNNER_TEMP/nhub-ssh-keys"
+          else
+            echo "SFTP server did not return a public host key"
+          fi
+          echo "FTPS certificate verification (no credentials):"
+          timeout 20 openssl s_client -starttls ftp -connect "$host:21" -servername "$host" -verify_hostname "$host" -verify_return_error </dev/null 2>&1 | grep -E 'Verify return code|Verification|issuer=|subject=|error:' || true
