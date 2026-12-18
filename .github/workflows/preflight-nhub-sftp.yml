@@ -30,8 +30,19 @@ jobs:
           with client.open_sftp() as s:
               root = s.normalize('.')
               print('Scoped SFTP root:', root)
-              names = set(s.listdir('.'))
-              assert {'web.config', 'communityApi.dll', 'wwwroot'}.issubset(names), 'Not the deployed app root.'
+              candidates = []
+              for candidate in ('.','wwwroot'):
+                  try:
+                      listed = set(s.listdir(candidate))
+                      print('Root candidate', candidate, 'contains expected items:', sorted(listed & {'web.config','communityApi.dll','wwwroot','appsettings.json','appsettings.Production.json'}))
+                      if {'web.config', 'communityApi.dll', 'wwwroot'}.issubset(listed):
+                          candidates.append(candidate)
+                  except OSError:
+                      pass
+              assert len(candidates)==1, 'Could not unambiguously locate deployed app root.'
+              s.chdir(candidates[0])
+              names=set(s.listdir('.'))
+              print('Verified application root:', s.getcwd())
               assert 'app_offline.htm' not in names, 'Application already offline.'
               assert s.stat('wwwroot/web/main.dart.js').st_size > 0, 'Expected web bundle missing.'
               with s.open('web.config') as f:
