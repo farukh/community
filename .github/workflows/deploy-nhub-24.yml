@@ -1,0 +1,49 @@
+name: Deploy tested nhub web and API by SFTP (one release)
+on:
+  push:
+    branches: [release/nhub-sftp-24]
+    paths: [.github/workflows/deploy-nhub-24.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: nhub-web-production
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/release/nhub-sftp-24' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Download and verify immutable tested production package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail --location -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/farukh/community/actions/artifacts/17218646557/zip -o "$RUNNER_TEMP/nhub-package.zip"
+          echo "6cc76ca4106585ebb622cd57bcd357809904413becf6cd5e92f22c62cd0ad1c7  $RUNNER_TEMP/nhub-package.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/nhub-package.zip" -d "$RUNNER_TEMP/nhub-package"
+      - name: Install pinned SFTP client
+        run: python3 -m venv "$RUNNER_TEMP/sftp" && "$RUNNER_TEMP/sftp/bin/pip" install paramiko==4.0.0
+      - name: Read and back up production files without writing
+        env:
+          SFTP_PASSWORD: ${{ secrets.NHUB_SFTP_PASSWORD }}
+        run: |
+          "$RUNNER_TEMP/sftp/bin/python" tools/release/deploy_nhub_sftp.py prepare "$RUNNER_TEMP/nhub-package" "$RUNNER_TEMP/nhub-rollback"
+      - name: Retain private binary and static rollback package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nhub-previous-build-files
+          path: ${{ runner.temp }}/nhub-rollback/
+          retention-days: 2
+          if-no-files-found: error
+      - name: Publish to verified nhub root and check live API and web
+        env:
+          SFTP_PASSWORD: ${{ secrets.NHUB_SFTP_PASSWORD }}
+        run: |
+          "$RUNNER_TEMP/sftp/bin/python" tools/release/deploy_nhub_sftp.py deploy "$RUNNER_TEMP/nhub-package" "$RUNNER_TEMP/nhub-rollback"
