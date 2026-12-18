@@ -1,0 +1,62 @@
+name: Build nhub production web and API package
+on:
+  push:
+    branches: [release/nhub-package-24]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository_id == '1375466867' && (github.ref == 'refs/heads/release/nhub-package-24' || github.ref == 'refs/heads/main')
+    runs-on: windows-2025
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 3f307c7f68bd7d7e508160d4116b34ff2ba8a888
+          persist-credentials: false
+      - name: Build verified production package (no deployment)
+        env:
+          FLUTTER_SUPPRESS_ANALYTICS: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tested = '3f307c7f68bd7d7e508160d4116b34ff2ba8a888'
+          if ((git rev-parse HEAD) -ne $tested) { throw 'Incorrect source revision.' }
+          $sdk = Join-Path $env:RUNNER_TEMP 'neighborhub-flutter'
+          git init -q $sdk
+          git -C $sdk config core.longpaths true
+          git -C $sdk fetch --depth=1 https://github.com/flutter/flutter.git tag 3.47.9
+          git -C $sdk checkout --detach refs/tags/3.47.9
+          if ((git -C $sdk rev-parse HEAD) -ne 'c197ca5199e9ee5661e865596c9c07294dfab51c') { throw 'Incorrect Flutter version.' }
+          $flutter = Join-Path $sdk 'bin/flutter.bat'
+          & $flutter pub get
+          & $flutter test --no-pub
+          & $flutter build web --release --no-pub --base-href /web/ --dart-define=NEIGHBORHUB_ENV=production
+          $package = Join-Path $env:RUNNER_TEMP 'neighborhub-nhub-publish'
+          dotnet publish communityApi/communityApi.csproj -c Release -o $package -p:UseAppHost=false
+          $web = Join-Path $package 'wwwroot/web'
+          New-Item -ItemType Directory -Force $web | Out-Null
+          Copy-Item build/web/* $web -Recurse -Force
+          Set-Content -LiteralPath (Join-Path $web 'deployment-revision.txt') -Value "$tested/$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT" -Encoding utf8 -NoNewline
+          if (!(Test-Path (Join-Path $package 'communityApi.dll'))) { throw 'Missing API DLL.' }
+          $html = Get-Content -Raw (Join-Path $web 'index.html')
+          if ($html -notmatch '<base href="/web/">') { throw 'Wrong web base path.' }
+          $js = Get-Content -Raw (Join-Path $web 'main.dart.js')
+          if (!$js.Contains('https://nhub.runasp.net') -or $js.Contains('snhub.runasp.net') -or $js.Contains('usama498.bsite.net')) { throw 'Wrong web API host.' }
+          Get-ChildItem $package -Recurse -File |
+              Where-Object { $_.Name -match '^(appsettings(?:\..*)?\.json|web\.config|app_offline\.htm)$' } |
+              Remove-Item -Force
+          $hash = (Get-FileHash (Join-Path $web 'main.dart.js') -Algorithm SHA256).Hash.ToLowerInvariant()
+          "Production package web SHA256: $hash" >> $env:GITHUB_STEP_SUMMARY
+          "Tested source: $tested. No hosting credentials were used or files uploaded." >> $env:GITHUB_STEP_SUMMARY
+      - name: Retain private deployment package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nhub-web-api-24
+          path: ${{ runner.temp }}/neighborhub-nhub-publish/
+          if-no-files-found: error
+          retention-days: 2
