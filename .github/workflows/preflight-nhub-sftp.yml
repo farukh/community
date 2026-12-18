@@ -34,8 +34,8 @@ jobs:
               for candidate in ('.','wwwroot'):
                   try:
                       listed = set(s.listdir(candidate))
-                      print('Root candidate', candidate, 'contains expected items:', sorted(listed & {'web.config','communityApi.dll','wwwroot','appsettings.json','appsettings.Production.json'}))
-                      if {'web.config', 'communityApi.dll', 'wwwroot'}.issubset(listed):
+                      print('Root candidate', candidate, 'contains expected items:', sorted(listed & {'web.config','communityApi.dll','web','appsettings.json','appsettings.Production.json'}))
+                      if {'web.config', 'communityApi.dll', 'web'}.issubset(listed):
                           candidates.append(candidate)
                   except OSError:
                       pass
@@ -44,11 +44,13 @@ jobs:
               names=set(s.listdir('.'))
               print('Verified application root:', s.getcwd())
               assert 'app_offline.htm' not in names, 'Application already offline.'
-              assert s.stat('wwwroot/web/main.dart.js').st_size > 0, 'Expected web bundle missing.'
+              assert s.stat('web/main.dart.js').st_size > 0, 'Expected web bundle missing.'
               with s.open('web.config') as f:
                   config = ET.fromstring(f.read())
               node = config.find('.//aspNetCore')
               assert node is not None, 'Missing ASP.NET Core handler.'
+              assert node.get('processPath','').lower() in ('dotnet','dotnet.exe'), 'Existing host config does not use framework-dependent dotnet.'
+              print('Existing IIS config uses dotnet and flat web folder.')
               env = {n.get('name','').casefold():n.get('value','') for n in node.findall('.//environmentVariable')}
               envname = env.get('dotnet_environment') or env.get('aspnetcore_environment') or 'Production'
               assert envname.casefold() == 'production', 'Wrong configured environment.'
