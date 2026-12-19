@@ -1,0 +1,76 @@
+name: Release Home sponsor reporting to snhub
+on:
+  workflow_dispatch:
+    inputs:
+      publish_to_snhub:
+        description: Publish to snhub; leave unchecked for read-only preflight
+        type: boolean
+        default: false
+      backup_reference:
+        description: Fresh completed db86872 backup file name (required for publish)
+        type: string
+        default: ''
+      confirmed_staging_migrations:
+        description: Verified db86872 already has OfficialUpdates and AddHomeSponsorCreative and no HomeSponsorDays table
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: snhub-recovery
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: monsterasp_staging
+    timeout-minutes: 25
+    env:
+      INPUT_PUBLISH: ${{ inputs.publish_to_snhub }}
+      INPUT_BACKUP: ${{ inputs.backup_reference }}
+      INPUT_CONFIRMED_MIGRATIONS: ${{ inputs.confirmed_staging_migrations }}
+      WORKFLOW_RUN: '50497195560'
+      SOURCE_SHA: d16c22ce1dd9b897d7c9bc8935a2046779bf29e9
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify exact passing source run and download pinned CI artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$repo/runs/$WORKFLOW_RUN" | jq -e --arg sha "$SOURCE_SHA" '
+            .head_sha == $sha and .event == "pull_request" and .conclusion == "success"
+            and .name == "Water Supply Tests" and .head_branch == "integration/snhub-sponsor-reporting"
+          ' > /dev/null
+          gh api "$repo/artifacts/17313318192/zip" > "$RUNNER_TEMP/reporting-api.zip"
+          gh api "$repo/artifacts/17312953143/zip" > "$RUNNER_TEMP/reporting-web.zip"
+          printf '%s  %s\n' \
+            c2df9284a7fa913ea0730f4be485ac90fa4c0bd9b70ca7e578278c67d445da25 "$RUNNER_TEMP/reporting-api.zip" \
+            7129a6c39af53282c85d62f4f7dc1c257b04da546f9a9d3a198625c32b5ccee9 "$RUNNER_TEMP/reporting-web.zip" \
+            | sha256sum --check
+      - name: Install pinned SFTP client
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sftp"
+          "$RUNNER_TEMP/sftp/bin/pip" install 'paramiko==4.0.0'
+      - name: Run scoped staging preflight or overlay
+        env:
+          SFTP_PASSWORD: ${{ secrets.SNHUB_SFTP_PASSWORD }}
+        run: |
+          "$RUNNER_TEMP/sftp/bin/python" -u tools/release/release_snhub_reporting.py \
+            "$RUNNER_TEMP/reporting-api.zip" "$RUNNER_TEMP/reporting-web.zip" \
+            "$RUNNER_TEMP/snhub-reporting-rollback"
+      - name: Retain staging file rollback snapshot
+        if: always() && inputs.publish_to_snhub
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: snhub-reporting-file-rollback
+          path: ${{ runner.temp }}/snhub-reporting-rollback/
+          if-no-files-found: ignore
+          retention-days: 3
