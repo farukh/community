@@ -28,6 +28,14 @@ if (string.IsNullOrWhiteSpace(connectionString) ||
 {
     throw new InvalidOperationException("The database does not match the staging guard.");
 }
+#elif NEIGHBORHUB_PRODUCTION
+// The guarded production artifact must not point at the staging database.
+if (string.IsNullOrWhiteSpace(connectionString) ||
+    !string.Equals(new SqlConnectionStringBuilder(connectionString).InitialCatalog,
+        "db86319", StringComparison.OrdinalIgnoreCase))
+{
+    throw new InvalidOperationException("The database does not match the production guard.");
+}
 #endif
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(connectionString));

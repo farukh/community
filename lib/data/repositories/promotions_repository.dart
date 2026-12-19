@@ -66,9 +66,11 @@ class PromotionsRepository {
     }
   }
 
-  Future<dynamic> _activeData() async {
+  Future<dynamic> _activeData({bool includeCreative = false}) async {
     try {
-      return await _api.get('/api/promotions/active-v11');
+      return await _api.get(
+        '/api/promotions/active-v11${includeCreative ? '?includeCreative=true' : ''}',
+      );
     } on ApiException catch (error) {
       if (!error.isNotFound) rethrow;
       return await _api.get('/api/promotions/active');
@@ -77,7 +79,7 @@ class PromotionsRepository {
 
   /// Keep a transport failure distinct from the server affirming no sponsor.
   Future<HomeSponsorSnapshot> fetchHomeSponsors() async {
-    final data = await _activeData();
+    final data = await _activeData(includeCreative: true);
     if (data is! Map<String, dynamic> ||
         (!data.containsKey('homeSponsors') && !data.containsKey('home'))) {
       throw const FormatException('Invalid Home sponsor response');
@@ -182,6 +184,14 @@ class PromotionsRepository {
 
   Future<void> edit(int id, Map<String, Object> fields) async {
     await _api.put('$_admin/$id', auth: true, body: fields);
+  }
+
+  Future<Map<String, dynamic>> homeCreative(int id) async =>
+      (await _api.get('$_admin/$id/home-creative', auth: true)
+          as Map<String, dynamic>);
+
+  Future<void> setHomeCreative(int id, Map<String, dynamic> fields) async {
+    await _api.put('$_admin/$id/home-creative', auth: true, body: fields);
   }
 
   Future<void> recordPayment(int id, Map<String, Object> fields) async {

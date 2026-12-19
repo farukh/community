@@ -788,6 +788,12 @@ namespace communityApi.Migrations
                     b.Property<bool>("Paused")
                         .HasColumnType("bit");
 
+                    b.Property<byte[]>("HomeImage")
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<bool>("ShowVisitingCard")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("SharedHome")
                         .HasColumnType("bit");
 
