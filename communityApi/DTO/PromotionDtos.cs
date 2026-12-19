@@ -8,6 +8,7 @@ public sealed record PromotionCategoryDto(string Code, string Name, bool Allowed
 public sealed record SetPromotionCategoryRequest(bool Allowed);
 public sealed record RecordPromotionPaymentRequest(Guid Id, DateOnly PaidOn,
     decimal Amount, string? Method, string? Reference);
+public sealed record HomeCreativeDto(bool ShowVisitingCard, byte[]? HomeImage);
 public sealed record SetPromotionPausedRequest(bool Paused);
 public sealed record PromotionPaymentDto(Guid Id, DateOnly PaidOn, decimal Amount,
     string Method, string? Reference);
@@ -18,7 +19,7 @@ public sealed record PromotionDto(int Id, int ContactId, string BusinessName,
 
 public sealed record PublicPromotionDto(int ContactId, string Name, string? Description,
     string? PhoneNumber, string? SecondaryNumber, string? WhatsAppNumber = null,
-    string? CategoryName = null);
+    string? CategoryName = null, bool ShowVisitingCard = false, byte[]? HomeImage = null);
 public sealed record PublicPromotionsDto(PublicPromotionDto? Home, int? FeaturedContactId);
 public sealed record ActivePromotionsDto(IReadOnlyList<PublicPromotionDto> HomeSponsors, IReadOnlyList<int> FeaturedContactIds,
     DateTimeOffset? HomeSponsorsExpiresAtUtc = null);

@@ -56,8 +56,9 @@ public class OfficialUpdatesTests
                 .Options);
         Assert.False(db.Database.HasPendingModelChanges());
         var migrations = db.Database.GetMigrations().ToArray();
-        Assert.Equal("20261219040000_OfficialUpdates", migrations.Last());
-        var sql = db.GetService<IMigrator>().GenerateScript(migrations[^2], migrations[^1]);
+        var index = Array.IndexOf(migrations, "20261219040000_OfficialUpdates");
+        Assert.True(index > 0);
+        var sql = db.GetService<IMigrator>().GenerateScript(migrations[index - 1], migrations[index]);
         Assert.Contains("CREATE TABLE [OfficialNotices]", sql);
         Assert.False(sql.Contains("DROP TABLE", StringComparison.OrdinalIgnoreCase));
     }
