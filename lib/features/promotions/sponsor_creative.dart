@@ -85,29 +85,29 @@ class SponsorCreative extends StatelessWidget {
                     onCardVisibilityChanged?.call(true);
                     try {
                       await showDialog<void>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: Text(name),
-                      content: SizedBox(
-                        width: 680,
-                        child: SingleChildScrollView(
-                          child: _image(bytes, full: true),
-                        ),
-                      ),
-                      actions: [
-                        if (canCall)
-                          TextButton.icon(
-                            onPressed: () => _call(context),
-                            icon: const Icon(Icons.call_outlined),
-                            label: const Text('Call'),
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          title: Text(name),
+                          content: SizedBox(
+                            width: 680,
+                            child: SingleChildScrollView(
+                              child: _image(bytes, full: true),
+                            ),
                           ),
-                        WhatsAppButton(number: whatsApp),
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Close'),
+                          actions: [
+                            if (canCall)
+                              TextButton.icon(
+                                onPressed: () => _call(context),
+                                icon: const Icon(Icons.call_outlined),
+                                label: const Text('Call'),
+                              ),
+                            WhatsAppButton(number: whatsApp),
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Close'),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
                       );
                     } finally {
                       onCardVisibilityChanged?.call(false);
