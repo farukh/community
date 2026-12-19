@@ -16,7 +16,8 @@ public sealed class CommunityServicesController(ApplicationDbContext db) : Contr
     private static readonly (string Key, string Title)[] BuiltIn =
     [
         ("water_filtration", "Water Filtration"), ("water_supply", "Water Supply"),
-        ("shuttle", "Shuttle Service"), ("gym", "Gym"), ("local_rides", "Local Ride Options")
+        ("shuttle", "Shuttle Service"), ("gym", "Gym"), ("local_rides", "Local Ride Options"),
+        ("official_updates", "Official Updates")
     ];
 
     [AllowAnonymous, HttpGet]
@@ -41,7 +42,7 @@ public sealed class CommunityServicesController(ApplicationDbContext db) : Contr
         var rows = await db.CommunityServiceSections.AsNoTracking().ToDictionaryAsync(x => x.Key, ct);
         var contacts = await db.CommunityServiceContacts.AsNoTracking().ToDictionaryAsync(x => x.Id, ct);
         foreach (var (key, title) in BuiltIn)
-            rows.TryAdd(key, new() { Key = key, Title = title, Status = key == "local_rides" ? "hidden" : "open" });
+            rows.TryAdd(key, new() { Key = key, Title = title, Status = key is "local_rides" or "official_updates" ? "hidden" : "open" });
         return rows.Values.Where(x => admin || x.Status != "hidden" || BuiltIn.Any(b => b.Key == x.Key && b.Key != "local_rides"))
             .OrderBy(x => x.SortOrder).ThenBy(x => x.Title).Select(x =>
             {

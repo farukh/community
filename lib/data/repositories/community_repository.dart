@@ -1,5 +1,3 @@
-import '../../core/constants/app_assets.dart';
-import '../models/update_notice_model.dart';
 import '../models/gym_schedule_model.dart';
 import '../services/water_schedule_api.dart';
 import '../models/water_schedule_model.dart';
@@ -12,77 +10,6 @@ class CommunityRepository {
     } finally {
       api.dispose();
     }
-  }
-
-  /// Returns official community update notices
-  static List<UpdateNotice> getOfficialUpdates() {
-    return const [
-      UpdateNotice(
-        category: 'Maintenance',
-        tag: 'High Urgency',
-        date: 'October 24, 2023',
-        title: 'Scheduled Water \nMain Maintenance:\nNorth Sector',
-        description:
-            'Please be advised that water services will be temporarily suspended for the entire North Sector this coming Sunday between 8:00 AM & 4:00PM to facilitate urgent pipe upgrades.',
-        imageAsset: AppAssets.detailedSchedule,
-      ),
-      UpdateNotice(
-        category: 'Maintenance',
-        tag: 'Planned',
-        date: 'Phase 1: Starting Nov 1',
-        title: 'Main Lobby Renovation\nProject',
-        description:
-            "We're enhancing the entrance experience with new sustainable lighting and ergonomic seating areas. Access will be redirected to the side entrance.",
-        imageAsset: AppAssets.upgrade,
-      ),
-      UpdateNotice(
-        category: 'Social Events',
-        tag: 'Info',
-        date: '2 days ago',
-        title: 'Annual Garden Festival Details',
-        description:
-            'Registration for the autumn plant swap is now open. Join your neighbors for a morning of exchange and community growth.',
-        imageAsset: AppAssets.plantIcon,
-        secondaryImageAsset: AppAssets.plantArrow,
-      ),
-      UpdateNotice(
-        category: 'Safety',
-        tag: 'General',
-        date: 'Oct 20',
-        title: 'New Visitor Parking Policy',
-        description:
-            'Digital permits are now mandatory for overnight guests. Please update your registration in the portal.',
-        imageAsset: AppAssets.parking,
-      ),
-      UpdateNotice(
-        category: 'Safety',
-        tag: 'Urgent',
-        date: 'Today, 5:00 PM',
-        title: 'Elevator B Inspection',
-        description:
-            'Temporarily offline for bi-annual safety certification. Estimated completion: Today, 5:00 PM.',
-        imageAsset: AppAssets.inProgress,
-        statusBadge: 'In Progress',
-      ),
-      UpdateNotice(
-        category: 'Utilities',
-        tag: 'Info',
-        date: 'Oct 18',
-        title: 'Package Room Updates',
-        description:
-            'Extended hours for the holiday season starting next Monday.',
-        imageAsset: AppAssets.packageRoom,
-      ),
-      UpdateNotice(
-        category: 'Utilities',
-        tag: 'Info',
-        date: 'Oct 17',
-        title: 'E-Waste Collection',
-        description:
-            'Monthly electronic waste pick-up scheduled for this Friday in the south bay.',
-        imageAsset: AppAssets.eWaste,
-      ),
-    ];
   }
 
   /// Calculates the 7 dates of the current week from Monday to Sunday (matching React Native gymTiming.jsx)

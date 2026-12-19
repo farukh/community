@@ -9,10 +9,14 @@ void main() {
   testWidgets('Gym visibility and admin-created sections affect navigation',
       (tester) async {
     var gymStatus = 'hidden';
+    var officialStatus = 'hidden';
     await tester.pumpWidget(MaterialApp(
       home: CommunityServicesScope(
         load: () async => [
           CommunityServiceSection(key: 'gym', title: 'Gym', status: gymStatus),
+          CommunityServiceSection(
+            key: 'official_updates', title: 'Official Updates', status: officialStatus,
+          ),
           const CommunityServiceSection(
             key: 'recycling',
             title: 'Recycling point',
@@ -35,10 +39,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Gym Timing'), findsNothing);
     expect(find.text('Recycling point'), findsOneWidget);
+    expect(find.text('Official Updates'), findsNothing);
     gymStatus = 'temporarily_closed';
+    officialStatus = 'open';
     await tester.tap(find.text('Refresh details'));
     await tester.pumpAndSettle();
     expect(find.text('Gym · Closed'), findsOneWidget);
+    expect(find.text('Official Updates'), findsOneWidget);
+    officialStatus = 'hidden';
+    await tester.tap(find.text('Refresh details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Official Updates'), findsNothing);
   });
 
   testWidgets('A closed service shows its notice instead of hours',
