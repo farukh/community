@@ -138,7 +138,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     final rect = render.localToGlobal(Offset.zero) & render.size;
     if (!rect.isFinite) return false;
     var clip = Offset.zero & screen;
-    final viewport = RenderAbstractViewport.maybeOf(render);
+    final Object? viewport = RenderAbstractViewport.maybeOf(render);
     if (viewport is RenderBox && viewport.attached && viewport.hasSize) {
       clip = clip.intersect(viewport.localToGlobal(Offset.zero) & viewport.size);
     }
