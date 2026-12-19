@@ -140,13 +140,6 @@ void main() {
       expect(weekDates[6].date, 20);
     });
 
-    test('CommunityRepository official updates contains all notices', () {
-      final updates = CommunityRepository.getOfficialUpdates();
-      expect(updates.length, 7);
-      expect(updates.where((u) => u.category == 'Maintenance').length, 2);
-      expect(updates.where((u) => u.category == 'Safety').length, 2);
-    });
-
     test('API time helpers convert HH:mm for display and maths', () {
       expect(formatApiTime('07:30'), '07:30 AM');
       expect(formatApiTime('12:00'), '12:00 PM');

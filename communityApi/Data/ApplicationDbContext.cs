@@ -35,6 +35,7 @@ public class ApplicationDbContext : DbContext
 
     public DbSet<ShuttleDeparture> ShuttleDepartures => Set<ShuttleDeparture>();
 
+    public DbSet<OfficialNotice> OfficialNotices => Set<OfficialNotice>();
     public DbSet<GymSession> GymSessions => Set<GymSession>();
 
     public DbSet<Contact> Contacts => Set<Contact>();

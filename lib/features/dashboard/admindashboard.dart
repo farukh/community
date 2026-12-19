@@ -10,6 +10,7 @@ import 'screens/admin_community_services_screen.dart';
 import 'screens/admin_gym_screen.dart';
 import 'screens/admin_hospitals_screen.dart';
 import 'screens/admin_notifications_screen.dart';
+import 'screens/admin_official_updates_screen.dart';
 import 'screens/admin_prayer_times_screen.dart';
 import 'screens/admin_promotions_screen.dart';
 import 'screens/admin_shuttle_screen.dart';
@@ -132,6 +133,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
               subtitle: 'Shared contacts and section controls',
               color: AppColors.primaryPurple,
               onTap: () => _open(const AdminCommunityServicesScreen()),
+            ),
+            _DashboardTileData(
+              icon: Icons.campaign_outlined,
+              label: 'Official Updates',
+              subtitle: 'Draft, publish or unpublish resident notices',
+              color: AppColors.primaryPurple,
+              onTap: () => _open(const AdminOfficialUpdatesScreen()),
             ),
             _DashboardTileData(
               icon: Icons.contact_phone_outlined,
