@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Xunit;
 
 namespace Community.Api.Tests;
@@ -43,6 +45,21 @@ public class OfficialUpdatesTests
         Assert.Single(Public(await controller.Public(ct)));
         await sections.SaveSection("official_updates", new("Official Updates", "hidden", null, null, null, 0, []), ct);
         Assert.Empty(Public(await controller.Public(ct)));
+    }
+
+    [Fact]
+    public void SqlServer_snapshot_matches_and_the_migration_only_adds_the_notice_table()
+    {
+        using var db = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseSqlServer("Server=localhost;Database=NeighborHubModelOnly;Integrated Security=true")
+                .Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+        var migrations = db.Database.GetMigrations().ToArray();
+        Assert.Equal("20261219040000_OfficialUpdates", migrations.Last());
+        var sql = db.GetService<IMigrator>().GenerateScript(migrations[^2], migrations[^1]);
+        Assert.Contains("CREATE TABLE [OfficialNotices]", sql);
+        Assert.False(sql.Contains("DROP TABLE", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
