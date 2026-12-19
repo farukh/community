@@ -10,7 +10,7 @@ import '../gym/gym_timing_screen.dart';
 import '../namaztiming/prayer_times_screen.dart';
 import '../promotions/home_sponsor.dart';
 import '../shuttle/shuttle_service_screen.dart';
-import '../updates/notification_inbox_screen.dart';
+import '../updates/official_updates_screen.dart';
 import '../water/water_supply_screen.dart';
 import '../water/water_timing_screen.dart';
 
@@ -137,14 +137,15 @@ class HomeScreen extends StatelessWidget {
                     const GymTimingScreen(showBackButton: true),
                   ),
                 ),
-              _ServiceRow(
+              if (CommunityServicesScope.officialUpdatesVisible(context))
+                _ServiceRow(
                 title: 'Official Updates',
                 summary: 'Notices from the community office',
                 icon: Icons.campaign_outlined,
                 accent: const Color(0xFF74530B),
                 onTap: () => _open(
                   context,
-                  const NotificationInboxScreen(showBackButton: true),
+                  const OfficialUpdatesScreen(showBackButton: true),
                 ),
               ),
               for (final section in CommunityServicesScope.custom(context))
