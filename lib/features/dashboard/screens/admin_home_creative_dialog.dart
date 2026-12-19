@@ -69,63 +69,52 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
       if (!isPng && !isJpeg) {
         throw const FormatException('Choose a PNG or JPEG.');
       }
-      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-      try {
-        final descriptor = await ui.ImageDescriptor.encoded(buffer);
-        try {
-          if (descriptor.width > 5000 || descriptor.height > 5000) {
-            throw const FormatException(
-              'Choose an image under 5000 pixels per side.',
-            );
-          }
-          for (final size in _card ? [900, 720, 600, 480] : [256, 192]) {
-            final limit = descriptor.width > descriptor.height
-                ? descriptor.width
-                : descriptor.height;
-            final ratio = limit > size ? size / limit : 1.0;
-            final codec = await descriptor.instantiateCodec(
-              targetWidth: (descriptor.width * ratio)
-                  .round()
-                  .clamp(1, size)
-                  .toInt(),
-              targetHeight: (descriptor.height * ratio)
-                  .round()
-                  .clamp(1, size)
-                  .toInt(),
-            );
-            try {
-              final frame = await codec.getNextFrame();
-              try {
-                final png = await frame.image.toByteData(
-                  format: ui.ImageByteFormat.png,
-                );
-                if (png != null && png.lengthInBytes <= maxSponsorPngBytes) {
-                  if (mounted) {
-                    setState(
-                      () => _image = png.buffer.asUint8List(
-                        png.offsetInBytes,
-                        png.lengthInBytes,
-                      ),
-                    );
-                  }
-                  return;
-                }
-              } finally {
-                frame.image.dispose();
-              }
-            } finally {
-              codec.dispose();
+      for (final size in _card ? [900, 720, 600, 480] : [256, 192]) {
+        // The engine handles sizing on web and native; ImageDescriptor.width
+        // is not supported for encoded images on Flutter web.
+        final codec = await ui.instantiateImageCodecWithSize(
+          await ui.ImmutableBuffer.fromUint8List(bytes),
+          getTargetSize: (width, height) {
+            if (width > 5000 || height > 5000) {
+              throw const FormatException(
+                'Choose an image under 5000 pixels per side.',
+              );
             }
+            final limit = width > height ? width : height;
+            final ratio = limit > size ? size / limit : 1.0;
+            return ui.TargetImageSize(
+              width: (width * ratio).round().clamp(1, size).toInt(),
+              height: (height * ratio).round().clamp(1, size).toInt(),
+            );
+          },
+        );
+        try {
+          final frame = await codec.getNextFrame();
+          try {
+            final png = await frame.image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            if (png != null && png.lengthInBytes <= maxSponsorPngBytes) {
+              if (mounted) {
+                setState(
+                  () => _image = png.buffer.asUint8List(
+                    png.offsetInBytes,
+                    png.lengthInBytes,
+                  ),
+                );
+              }
+              return;
+            }
+          } finally {
+            frame.image.dispose();
           }
-          throw const FormatException(
-            'This image is too detailed. Try a smaller file.',
-          );
         } finally {
-          descriptor.dispose();
+          codec.dispose();
         }
-      } finally {
-        buffer.dispose();
       }
+      throw const FormatException(
+        'This image is too detailed. Try a smaller file.',
+      );
     } catch (error) {
       if (mounted)
         setState(
