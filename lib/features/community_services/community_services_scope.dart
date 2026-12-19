@@ -4,7 +4,7 @@ import '../../data/models/community_service_model.dart';
 import '../../data/repositories/community_services_repository.dart';
 
 const builtInCommunityServiceKeys = {
-  'water_filtration', 'water_supply', 'shuttle', 'gym', 'local_rides',
+  'water_filtration', 'water_supply', 'shuttle', 'gym', 'local_rides', 'official_updates',
 };
 
 class CommunityServicesScope extends StatefulWidget {
@@ -22,6 +22,9 @@ class CommunityServicesScope extends StatefulWidget {
     }
     return null;
   }
+
+  static bool officialUpdatesVisible(BuildContext context) =>
+      section(context, 'official_updates')?.status == 'open';
 
   static Iterable<CommunityServiceSection> custom(BuildContext context) =>
       of(context).where((s) => !builtInCommunityServiceKeys.contains(s.key) &&
