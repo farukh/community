@@ -1,3 +1,4 @@
+# One-time staging recovery package; no secrets and no hosting writes.
 name: Package Official Updates for snhub recovery
 on:
   push:
