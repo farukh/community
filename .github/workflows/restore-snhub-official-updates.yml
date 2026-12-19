@@ -1,7 +1,7 @@
 name: Restore snhub and stage Official Updates by SFTP
 on:
-  push:
-    branches: [release/snhub-official-updates]
+  pull_request:
+    branches: [feature/official-updates]
     paths: ['.github/workflows/restore-snhub-official-updates.yml']
 permissions:
   contents: read
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   staging-recovery:
-    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/release/snhub-official-updates' && github.run_attempt == 1
+    if: github.repository_id == '1375466867' && github.event.pull_request.number == 34 && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/snhub-official-updates' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
