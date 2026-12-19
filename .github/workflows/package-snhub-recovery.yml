@@ -1,0 +1,60 @@
+# One-time staging recovery package; no secrets and no hosting writes.
+name: Package Official Updates for snhub recovery
+on:
+  pull_request:
+    branches: [feature/official-updates]
+    paths: ['.github/workflows/package-snhub-recovery.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    if: github.repository_id == '1375466867' && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/snhub-official-updates'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build guarded staging API only
+        run: |
+          set -euo pipefail
+          dotnet publish communityApi/communityApi.csproj -c Release -p:NeighborHubStaging=true -o "$RUNNER_TEMP/snhub-package"
+          test -s "$RUNNER_TEMP/snhub-package/communityApi.dll"
+          find "$RUNNER_TEMP/snhub-package" -type f \( -iname 'appsettings*.json' -o -iname 'web.config' -o -iname 'app_offline.htm' \) -delete
+      - name: Retrieve exact CI-tested staging web artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail --location -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/farukh/community/actions/artifacts/17289097638/zip -o "$RUNNER_TEMP/web-artifact.zip"
+          echo "eb353a1fe41bf5a6e7a1dda09f0bbe02b455858b917d6b5fc594abbde4b47da9  $RUNNER_TEMP/web-artifact.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/web-artifact.zip" -d "$RUNNER_TEMP/web-artifact"
+          mkdir -p "$RUNNER_TEMP/snhub-package/web"
+          unzip -q "$RUNNER_TEMP/web-artifact/snhub-web.zip" -d "$RUNNER_TEMP/snhub-package/web"
+          grep -qF 'https://snhub.runasp.net' "$RUNNER_TEMP/snhub-package/web/main.dart.js"
+          if grep -Eq 'https://(nhub\.runasp\.net|usama498\.bsite\.net)' "$RUNNER_TEMP/snhub-package/web/main.dart.js"; then exit 1; fi
+          grep -qF '<base href="/web/">' "$RUNNER_TEMP/snhub-package/web/index.html"
+          printf '%s' '5e6e820187461df51d08f448674dd96deba36605/50437695652' > "$RUNNER_TEMP/snhub-package/web/deployment-revision.txt"
+          cp tools/release/snhub-recovery.web.config "$RUNNER_TEMP/snhub-package/web.config"
+          printf '%s\n' '{"Logging":{"LogLevel":{"Default":"Information","Microsoft.AspNetCore":"Warning"}},"AllowedHosts":"*"}' > "$RUNNER_TEMP/snhub-package/appsettings.json"
+          sha256sum "$RUNNER_TEMP/snhub-package/web/main.dart.js"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: snhub-official-updates-recovery
+          path: ${{ runner.temp }}/snhub-package/
+          if-no-files-found: error
+          retention-days: 2
+  probe:
+    if: github.repository_id == '1375466867' && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/snhub-official-updates'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Observe staging SSH host identity without credentials
+        run: |
+          set -euo pipefail
+          getent ahostsv4 site117081.siteasp.net
+          ssh-keyscan -T 10 -t ed25519 site117081.siteasp.net > "$RUNNER_TEMP/snhub-host-key"
+          test -s "$RUNNER_TEMP/snhub-host-key"
+          ssh-keygen -lf "$RUNNER_TEMP/snhub-host-key"
+          cat "$RUNNER_TEMP/snhub-host-key"

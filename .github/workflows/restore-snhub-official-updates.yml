@@ -1,0 +1,37 @@
+name: Restore snhub and stage Official Updates by SFTP
+on:
+  pull_request:
+    branches: [feature/official-updates]
+    paths: ['.github/workflows/restore-snhub-official-updates.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: snhub-recovery
+  cancel-in-progress: false
+jobs:
+  staging-recovery:
+    if: github.repository_id == '1375466867' && github.event.pull_request.number == 34 && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/snhub-official-updates' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Download immutable staging package and verify checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail --location -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/farukh/community/actions/artifacts/17289194336/zip' -o "$RUNNER_TEMP/snhub.zip"
+          echo "c8fde5abf4c9aaa73188b3df501dac22b308f192eebfa442b8047c52b669978c  $RUNNER_TEMP/snhub.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/snhub.zip" -d "$RUNNER_TEMP/snhub"
+      - name: Prepare pinned SFTP client
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sftp"
+          "$RUNNER_TEMP/sftp/bin/pip" install 'paramiko==4.0.0'
+          "$RUNNER_TEMP/sftp/bin/python" -m py_compile tools/release/restore_snhub_official_updates.py
+      - name: Restore the scoped empty snhub root and verify live staging
+        env:
+          SFTP_PASSWORD: ${{ secrets.SNHUB_SFTP_PASSWORD }}
+        run: '"$RUNNER_TEMP/sftp/bin/python" -u tools/release/restore_snhub_official_updates.py "$RUNNER_TEMP/snhub"'
