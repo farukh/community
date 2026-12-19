@@ -23,6 +23,15 @@ public sealed class Promotion
     public List<PromotionPayment> Payments { get; } = [];
 }
 
+public sealed class HomeSponsorDay
+{
+    public int PromotionId { get; set; }
+    public DateOnly Day { get; set; }
+    public int Impressions { get; set; }
+    public int CallTaps { get; set; }
+    public int WhatsAppTaps { get; set; }
+}
+
 public sealed class PromotionSlot
 {
     public required string Placement { get; set; }

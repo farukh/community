@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/repositories/promotions_repository.dart';
@@ -25,6 +26,13 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   Timer? _refresh;
   Timer? _expiry;
   Timer? _rotation;
+  Timer? _viewTimer;
+  final _card = GlobalKey();
+  final _lastEvent = <(int, String), DateTime>{};
+  int? _viewCandidate;
+  int _ticksVisible = 0;
+  bool _recordedView = false;
+  bool _livePlacement = false;
   bool _rotationPaused = false;
   bool _cardOpen = false;
   bool _foreground = true;
@@ -46,6 +54,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive != oldWidget.isActive) {
       _restartRotation();
+      _restartViewCheck();
       if (widget.isActive) unawaited(_reload());
     }
   }
@@ -54,6 +63,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     _restartRotation();
+    _restartViewCheck();
     if (_foreground) unawaited(_reload());
   }
 
@@ -87,6 +97,72 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     });
   }
 
+  void _restartViewCheck() {
+    _viewTimer?.cancel();
+    _viewCandidate = null;
+    _ticksVisible = 0;
+    _recordedView = false;
+    if (!mounted || !_livePlacement || !_foreground || !widget.isActive ||
+        !_sponsors.any((item) => item['bookingId'] is int)) {
+      return;
+    }
+    _viewTimer = Timer.periodic(const Duration(milliseconds: 500), _checkView);
+  }
+
+  void _checkView(Timer _) {
+    final sponsors = _sponsors;
+    final booking = sponsors.isEmpty
+        ? null
+        : sponsors[_offset % sponsors.length]['bookingId'];
+    final id = !_cardOpen && ModalRoute.of(context)?.isCurrent != false &&
+            booking is int && _mostlyOnScreen()
+        ? booking
+        : null;
+    if (id != _viewCandidate) {
+      _viewCandidate = id;
+      _ticksVisible = 0;
+      _recordedView = false;
+      return;
+    }
+    if (id != null && !_recordedView && ++_ticksVisible >= 2) {
+      _recordedView = true;
+      _track(id, 'impression');
+    }
+  }
+
+  bool _mostlyOnScreen() {
+    final render = _card.currentContext?.findRenderObject();
+    final screen = MediaQuery.maybeSizeOf(context);
+    if (render is! RenderBox || !render.attached || !render.hasSize ||
+        render.size.isEmpty || screen == null) return false;
+    final rect = render.localToGlobal(Offset.zero) & render.size;
+    if (!rect.isFinite) return false;
+    var clip = Offset.zero & screen;
+    final Object? viewport = RenderAbstractViewport.maybeOf(render);
+    if (viewport is RenderBox && viewport.attached && viewport.hasSize) {
+      clip = clip.intersect(viewport.localToGlobal(Offset.zero) & viewport.size);
+    }
+    final visible = rect.intersect(clip);
+    return !visible.isEmpty &&
+        visible.width * visible.height >= rect.width * rect.height / 2;
+  }
+
+  void _track(Object? booking, String kind) {
+    if (!_livePlacement || booking is! int ||
+        !_sponsors.any((sponsor) => sponsor['bookingId'] == booking)) {
+      return;
+    }
+    final now = _repository.now();
+    final key = (booking, kind);
+    final previous = _lastEvent[key];
+    final interval = Duration(seconds: kind == 'impression' ? 30 : 2);
+    if (previous != null && now.difference(previous) < interval) return;
+    _lastEvent.removeWhere((_, time) =>
+      now.difference(time) >= const Duration(seconds: 30));
+    _lastEvent[key] = now;
+    unawaited(_repository.reportHomeSponsorEvent(booking, kind));
+  }
+
   void _moveTo(int offset) {
     setState(() => _offset = offset);
     _restartRotation();
@@ -110,9 +186,11 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
       }
       final snapshot = await _repository.fetchHomeSponsors();
       if (!mounted) return;
-      _show(snapshot);
+      _show(snapshot, live: true);
       await _repository.saveHomeSponsors(snapshot);
     } catch (_) {
+      _livePlacement = false;
+      _restartViewCheck();
       if (mounted && _placement?.freshAt(_repository.now()) != true) {
         // Unversioned legacy placements are live-only, never a fallback.
         _show(null);
@@ -122,13 +200,16 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     }
   }
 
-  void _show(HomeSponsorSnapshot? snapshot) {
+  void _show(HomeSponsorSnapshot? snapshot, {bool live = false}) {
     _expiry?.cancel();
     final expiresAt = snapshot?.expiresAt;
     final now = _repository.now();
     if (expiresAt != null && !expiresAt.isAfter(now)) snapshot = null;
+    final wasLive = _livePlacement;
+    _livePlacement = live && snapshot != null;
     setState(() => _placement = snapshot);
     _restartRotation();
+    if (_livePlacement != wasLive) _restartViewCheck();
     if (expiresAt != null && snapshot != null) {
       _expiry = Timer(expiresAt.difference(now), () => _show(null));
     }
@@ -140,6 +221,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     _refresh?.cancel();
     _expiry?.cancel();
     _rotation?.cancel();
+    _viewTimer?.cancel();
     if (widget.repository == null) _repository.dispose();
     super.dispose();
   }
@@ -161,6 +243,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     final phone =
         (business['phoneNumber'] ?? business['secondaryNumber']) as String?;
     return Container(
+      key: _card,
       width: double.infinity,
       margin: const EdgeInsets.only(top: 12, bottom: 16),
       decoration: BoxDecoration(
@@ -216,6 +299,8 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
               visitingCard: visitingCard,
               height: wideLayout ? 104 : 80,
               onCardVisibilityChanged: _cardVisibilityChanged,
+              onCallTap: () => _track(business['bookingId'], 'call'),
+              onWhatsAppTap: () => _track(business['bookingId'], 'whatsapp'),
               phone: phone,
               whatsApp: business['whatsAppNumber'] as String?,
             )
@@ -233,9 +318,13 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
                 icon: const Icon(Icons.call_outlined),
                 label: Text('Call $phone'),
                 onPressed: () async {
-                  final launched = await launchUrl(
-                    Uri(scheme: 'tel', path: phone),
-                  );
+                  _track(business['bookingId'], 'call');
+                  var launched = false;
+                  try {
+                    launched = await launchUrl(Uri(scheme: 'tel', path: phone));
+                  } catch (_) {
+                    // Some browsers and devices do not have a dialer.
+                  }
                   if (!launched && context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -245,7 +334,10 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
                   }
                 },
               ),
-            WhatsAppButton(number: business['whatsAppNumber'] as String?),
+            WhatsAppButton(
+              number: business['whatsAppNumber'] as String?,
+              onTap: () => _track(business['bookingId'], 'whatsapp'),
+            ),
           ],
         ],
       ),

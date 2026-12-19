@@ -7,6 +7,7 @@ import '../../../data/repositories/contacts_repository.dart';
 import '../../../data/repositories/promotions_repository.dart';
 import '../admin_common.dart';
 import 'admin_home_creative_dialog.dart';
+import 'admin_home_sponsor_stats_dialog.dart';
 
 class AdminPromotionsScreen extends StatefulWidget {
   const AdminPromotionsScreen({
@@ -614,6 +615,18 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
                   TextButton(
                     onPressed: _busy ? null : () => _homeCreative(row),
                     child: const Text('Home sponsor design'),
+                  ),
+                if (row['package'] == 'Home' || row['package'] == 'Both')
+                  TextButton(
+                    onPressed: _busy ? null : () => showDialog<void>(
+                      context: context,
+                      builder: (_) => AdminHomeSponsorStatsDialog(
+                        repository: _repo,
+                        bookingId: row['id'] as int,
+                        business: row['businessName'] as String,
+                      ),
+                    ),
+                    child: const Text('Home sponsor stats'),
                   ),
                 if (current && received == 0)
                   TextButton(

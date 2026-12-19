@@ -32,6 +32,8 @@ class SponsorCreative extends StatelessWidget {
     this.preview = false,
     this.height = 104,
     this.onCardVisibilityChanged,
+    this.onCallTap,
+    this.onWhatsAppTap,
   });
 
   final String name;
@@ -43,6 +45,8 @@ class SponsorCreative extends StatelessWidget {
   final bool preview;
   final double height;
   final ValueChanged<bool>? onCardVisibilityChanged;
+  final VoidCallback? onCallTap;
+  final VoidCallback? onWhatsAppTap;
 
   Widget _image(Uint8List bytes, {bool full = false}) => Image.memory(
     bytes,
@@ -54,6 +58,7 @@ class SponsorCreative extends StatelessWidget {
   );
 
   Future<void> _call(BuildContext context) async {
+    onCallTap?.call();
     var opened = false;
     try {
       opened = await launchUrl(Uri(scheme: 'tel', path: phone));
@@ -101,7 +106,7 @@ class SponsorCreative extends StatelessWidget {
                                 icon: const Icon(Icons.call_outlined),
                                 label: const Text('Call'),
                               ),
-                            WhatsAppButton(number: whatsApp),
+                            WhatsAppButton(number: whatsApp, onTap: onWhatsAppTap),
                             TextButton(
                               onPressed: () => Navigator.pop(context),
                               child: const Text('Close'),
@@ -151,7 +156,7 @@ class SponsorCreative extends StatelessWidget {
               child: const Text('Call'),
             )
           else if (!preview)
-            WhatsAppButton(number: whatsApp)
+            WhatsAppButton(number: whatsApp, onTap: onWhatsAppTap)
           else
             const TextButton(onPressed: null, child: Text('Call')),
         ],

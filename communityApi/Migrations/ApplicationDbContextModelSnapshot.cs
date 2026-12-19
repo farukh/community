@@ -752,6 +752,17 @@ namespace communityApi.Migrations
                     b.ToTable("PrayerTimes", (string)null);
                 });
 
+            modelBuilder.Entity("Community.Api.Models.HomeSponsorDay", b =>
+                {
+                    b.Property<int>("PromotionId").HasColumnType("int");
+                    b.Property<DateOnly>("Day").HasColumnType("date");
+                    b.Property<int>("CallTaps").HasColumnType("int");
+                    b.Property<int>("Impressions").HasColumnType("int");
+                    b.Property<int>("WhatsAppTaps").HasColumnType("int");
+                    b.HasKey("PromotionId", "Day");
+                    b.ToTable("HomeSponsorDays");
+                });
+
             modelBuilder.Entity("Community.Api.Models.Promotion", b =>
                 {
                     b.Property<int>("Id")
@@ -1100,6 +1111,15 @@ namespace communityApi.Migrations
                         .IsRequired();
 
                     b.Navigation("Campaign");
+                });
+
+            modelBuilder.Entity("Community.Api.Models.HomeSponsorDay", b =>
+                {
+                    b.HasOne("Community.Api.Models.Promotion", null)
+                        .WithMany()
+                        .HasForeignKey("PromotionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Community.Api.Models.PromotionPayment", b =>
