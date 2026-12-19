@@ -1,0 +1,68 @@
+name: Release Home sponsor stats to NHUB
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to NHUB; unchecked is a read-only preflight
+        type: boolean
+        default: false
+      backup_reference:
+        description: Fresh verified completed production db86319 backup file name
+        type: string
+        default: ''
+      migration_history_confirmed:
+        description: Verified production DB history exactly through AddHomeSponsorCreative, only reporting pending
+        type: boolean
+        default: false
+      disclosure_confirmed:
+        description: Verified required public privacy and Play Data safety disclosures
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: nhub-web-production
+  cancel-in-progress: false
+jobs:
+  production:
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: monsterasp_production
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate source package and exact archive hash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$root/runs/50511506937" | jq -e '
+            .conclusion == "success" and .event == "pull_request"
+            and .head_sha == "949af6ae5259c0ae8397c592eb68e9265f40469c"
+            and .head_branch == "release/nhub-home-stats-package"
+          ' >/dev/null
+          gh api "$root/artifacts/17319426590/zip" > "$RUNNER_TEMP/package.zip"
+          printf '%s  %s\n' '2acd90bd65a52f102f89b3f047911c493176ef1769a702717e1de50c4e8084b5' "$RUNNER_TEMP/package.zip" | sha256sum -c -
+      - name: Prepare scoped SFTP client
+        run: python3 -m venv "$RUNNER_TEMP/sftp" && "$RUNNER_TEMP/sftp/bin/pip" install paramiko==4.0.0
+      - name: Verify live baseline and run requested mode
+        env:
+          SFTP_PASSWORD: ${{ secrets.NHUB_SFTP_PASSWORD }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_BACKUP: ${{ inputs.backup_reference }}
+          INPUT_CONFIRMED_MIGRATIONS: ${{ inputs.migration_history_confirmed }}
+          INPUT_DISCLOSURE_CONFIRMED: ${{ inputs.disclosure_confirmed }}
+        run: |
+          "$RUNNER_TEMP/sftp/bin/python" -u tools/release/release_nhub_home_stats.py "$RUNNER_TEMP/package.zip" "$RUNNER_TEMP/nhub-rollback"
+      - name: Retain original touched files for rollback
+        if: always() && inputs.publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nhub-home-stats-file-rollback
+          path: ${{ runner.temp }}/nhub-rollback/
+          if-no-files-found: ignore
+          retention-days: 3
