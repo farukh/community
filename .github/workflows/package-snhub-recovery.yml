@@ -2,7 +2,7 @@ name: Package Official Updates for snhub recovery
 on:
   push:
     branches: [release/snhub-official-updates]
-    paths: [.github/workflows/package-snhub-recovery.yml]
+    paths: ['.github/workflows/package-snhub-recovery.yml']
 permissions:
   contents: read
   actions: read
