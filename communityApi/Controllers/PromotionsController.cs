@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Community.Api.Data;
 using Community.Api.DTOs;
 using Community.Api.Models;
@@ -62,7 +63,9 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
             orderby slot.PromotionId
             select new { slot.Placement, Category = category.Code, Business = new PublicPromotionDto(
                 contact.Id, contact.Name, contact.Description, contact.PhoneNumber, contact.SecondaryNumber,
-                contact.WhatsAppNumber, category.Name) }
+                contact.WhatsAppNumber, category.Name,
+                slot.Placement == PromotionRules.Home && slot.Promotion.ShowVisitingCard,
+                slot.Placement == PromotionRules.Home ? slot.Promotion.HomeImage : null) }
         ).ToListAsync(ct);
         var eligible = visible.Where(x => PromotionRules.CanEnable(x.Category)).ToList();
         return new(
@@ -110,6 +113,62 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         category.AllowPromotions = request.Allowed;
         await db.SaveChangesAsync(ct);
         return NoContent();
+    }
+
+    [HttpGet("{id:int}/home-creative")]
+    public async Task<ActionResult<HomeCreativeDto>> GetHomeCreative(int id, CancellationToken ct)
+    {
+        var creative = await db.Promotions.AsNoTracking()
+            .Where(x => x.Id == id && (x.Package == PromotionPackage.Home || x.Package == PromotionPackage.Both))
+            .Select(x => new HomeCreativeDto(x.ShowVisitingCard, x.HomeImage)).SingleOrDefaultAsync(ct);
+        if (creative is null) return NotFound();
+        return creative;
+    }
+
+    [HttpPut("{id:int}/home-creative")]
+    [RequestSizeLimit(750_000)]
+    public async Task<IActionResult> SetHomeCreative(int id, HomeCreativeDto request, CancellationToken ct)
+    {
+        var booking = await db.Promotions.SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (booking is null) return NotFound();
+        if (booking.Cancelled || booking.EndsOn < Today ||
+            booking.Package is not (PromotionPackage.Home or PromotionPackage.Both))
+            return BadRequest(new { message = "This booking cannot show a Home sponsor image." });
+        if ((request.ShowVisitingCard && request.HomeImage is null) ||
+            (request.HomeImage is not null && !ValidHomeImage(request.HomeImage)))
+            return BadRequest(new { message = "Choose a valid PNG no larger than 900 × 900 and 512 KB." });
+        booking.ShowVisitingCard = request.ShowVisitingCard;
+        booking.HomeImage = request.HomeImage;
+        booking.Version = Guid.NewGuid();
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Changed(); }
+        return NoContent();
+    }
+
+    // Only bounded raster PNGs are accepted, never SVG, HTML, or remote URLs.
+    internal static bool ValidHomeImage(byte[] png)
+    {
+        ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
+        if (png.Length is < 45 or > 524_288 || !png.AsSpan(0, 8).SequenceEqual(signature) ||
+            BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(8, 4)) != 13 ||
+            !png.AsSpan(12, 4).SequenceEqual("IHDR"u8)) return false;
+        var width = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16, 4));
+        var height = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4));
+        if (width is < 1 or > 900 || height is < 1 or > 900) return false;
+        var offset = 8;
+        var hasData = false;
+        while (offset <= png.Length - 12)
+        {
+            var length = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(offset, 4));
+            if (length < 0 || length > png.Length - offset - 12) return false;
+            var type = png.AsSpan(offset + 4, 4);
+            if (type.SequenceEqual("IDAT"u8) && length > 0) hasData = true;
+            if (type.SequenceEqual("acTL"u8)) return false;
+            offset += length + 12;
+            if (type.SequenceEqual("IEND"u8))
+                return hasData && length == 0 && offset == png.Length;
+        }
+        return false;
     }
 
     [HttpPost]
@@ -182,6 +241,11 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         // Resolve the whole request before touching the tracked booking. EF saves
         // the booking, the removed slots, and the new slots in one transaction.
         var booking = existing ?? new Promotion { BusinessName = listing.Contact.Name };
+        if (booking.ContactId != listing.Contact.Id || request.Package == PromotionPackage.Featured)
+        {
+            booking.ShowVisitingCard = false;
+            booking.HomeImage = null;
+        }
         booking.ContactId = listing.Contact.Id;
         booking.BusinessName = listing.Contact.Name;
         booking.Package = request.Package;

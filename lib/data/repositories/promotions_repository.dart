@@ -184,6 +184,14 @@ class PromotionsRepository {
     await _api.put('$_admin/$id', auth: true, body: fields);
   }
 
+  Future<Map<String, dynamic>> homeCreative(int id) async =>
+      (await _api.get('$_admin/$id/home-creative', auth: true)
+          as Map<String, dynamic>);
+
+  Future<void> setHomeCreative(int id, Map<String, dynamic> fields) async {
+    await _api.put('$_admin/$id/home-creative', auth: true, body: fields);
+  }
+
   Future<void> recordPayment(int id, Map<String, Object> fields) async {
     await _api.post('$_admin/$id/payments', auth: true, body: fields);
   }

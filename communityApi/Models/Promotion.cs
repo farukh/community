@@ -10,6 +10,8 @@ public sealed class Promotion
     public required string BusinessName { get; set; }
     public PromotionPackage Package { get; set; }
     public bool SharedHome { get; set; }
+    public bool ShowVisitingCard { get; set; }
+    public byte[]? HomeImage { get; set; }
     public DateOnly StartsOn { get; set; }
     public DateOnly EndsOn { get; set; }
     public decimal AmountBilled { get; set; }

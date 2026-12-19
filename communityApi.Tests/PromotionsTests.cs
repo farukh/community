@@ -41,6 +41,41 @@ public class PromotionsTests
     }
 
     [Fact]
+    public async Task Home_design_is_separate_from_payment_and_only_visible_for_active_home()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var clock = new TestClock();
+        var admin = new AdminPromotionsController(db, clock);
+        var publicFeed = new PromotionsController(db, clock);
+        var card = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jqGQAAAAASUVORK5CYII=");
+        var home = await Book(admin, PromotionPackage.Both, 1);
+        var featured = await Book(admin, PromotionPackage.Featured, 2);
+
+        Assert.IsType<BadRequestObjectResult>(await admin.SetHomeCreative(home.Id, new(true, null), Ct));
+        Assert.IsType<BadRequestObjectResult>(await admin.SetHomeCreative(home.Id, new(false, [1, 2, 3]), Ct));
+        Assert.IsType<BadRequestObjectResult>(await admin.SetHomeCreative(featured.Id, new(false, card), Ct));
+        Assert.IsType<NoContentResult>(await admin.SetHomeCreative(home.Id, new(false, card), Ct));
+        Assert.Empty((await publicFeed.ActiveV11(Ct)).HomeSponsors);
+        Assert.False((await admin.GetHomeCreative(home.Id, Ct)).Value!.ShowVisitingCard);
+
+        await admin.RecordPayment(home.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
+        var logo = Assert.Single((await publicFeed.ActiveV11(Ct)).HomeSponsors);
+        Assert.False(logo.ShowVisitingCard);
+        Assert.Equal(card, logo.HomeImage);
+
+        Assert.IsType<NoContentResult>(await admin.SetHomeCreative(home.Id, new(true, card), Ct));
+        var visible = Assert.Single((await publicFeed.ActiveV11(Ct)).HomeSponsors);
+        Assert.True(visible.ShowVisitingCard);
+        Assert.Equal(card, visible.HomeImage);
+        Assert.IsType<NoContentResult>(await admin.SetHomeCreative(home.Id, new(false, null), Ct));
+        Assert.Null(Assert.Single((await publicFeed.ActiveV11(Ct)).HomeSponsors).HomeImage);
+        Assert.Single(await db.PromotionPayments.ToListAsync());
+    }
+
+    [Fact]
     public async Task Featured_capacity_is_per_category_and_exclusive_Home_uses_all_lanes()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");

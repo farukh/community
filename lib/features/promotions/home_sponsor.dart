@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/repositories/promotions_repository.dart';
 import 'whatsapp_button.dart';
+import 'sponsor_creative.dart';
 
 class HomeSponsor extends StatefulWidget {
   const HomeSponsor({super.key, this.repository, this.isActive = true});
@@ -105,6 +106,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     final business = sponsors[index];
     final name = business['name'];
     if (name is! String || name.isEmpty) return const SizedBox.shrink();
+    final image = decodeSponsorImage(business['homeImage']);
     final description = business['description'] as String?;
     final categoryName = (business['categoryName'] as String?)?.trim();
     final phone =
@@ -142,26 +144,43 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
               ],
             ],
           ),
-          Text(name, style: Theme.of(context).textTheme.titleMedium),
-          if (categoryName != null && categoryName.isNotEmpty)
-            Text(categoryName, style: Theme.of(context).textTheme.labelMedium),
-          if (description != null && description.isNotEmpty) Text(description),
-          if (phone != null && phone.trim().isNotEmpty)
-            TextButton.icon(
-              icon: const Icon(Icons.call_outlined),
-              label: Text('Call $phone'),
-              onPressed: () async {
-                final launched = await launchUrl(
-                  Uri(scheme: 'tel', path: phone),
-                );
-                if (!launched && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Could not open the dialer.')),
+          if (image != null)
+            SponsorCreative(
+              name: name,
+              category: categoryName,
+              image: image,
+              visitingCard: business['showVisitingCard'] == true,
+              phone: phone,
+              whatsApp: business['whatsAppNumber'] as String?,
+            )
+          else ...[
+            Text(name, style: Theme.of(context).textTheme.titleMedium),
+            if (categoryName != null && categoryName.isNotEmpty)
+              Text(
+                categoryName,
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            if (description != null && description.isNotEmpty)
+              Text(description),
+            if (phone != null && phone.trim().isNotEmpty)
+              TextButton.icon(
+                icon: const Icon(Icons.call_outlined),
+                label: Text('Call $phone'),
+                onPressed: () async {
+                  final launched = await launchUrl(
+                    Uri(scheme: 'tel', path: phone),
                   );
-                }
-              },
-            ),
-          WhatsAppButton(number: business['whatsAppNumber'] as String?),
+                  if (!launched && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Could not open the dialer.'),
+                      ),
+                    );
+                  }
+                },
+              ),
+            WhatsAppButton(number: business['whatsAppNumber'] as String?),
+          ],
         ],
       ),
     );
