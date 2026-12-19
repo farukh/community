@@ -30,6 +30,8 @@ class SponsorCreative extends StatelessWidget {
     this.phone,
     this.whatsApp,
     this.preview = false,
+    this.height = 104,
+    this.onCardVisibilityChanged,
   });
 
   final String name;
@@ -39,6 +41,8 @@ class SponsorCreative extends StatelessWidget {
   final String? phone;
   final String? whatsApp;
   final bool preview;
+  final double height;
+  final ValueChanged<bool>? onCardVisibilityChanged;
 
   Widget _image(Uint8List bytes, {bool full = false}) => Image.memory(
     bytes,
@@ -69,7 +73,7 @@ class SponsorCreative extends StatelessWidget {
     final canCall = phone?.trim().isNotEmpty == true;
     if (visitingCard && bytes != null) {
       return SizedBox(
-        height: 80,
+        height: height,
         width: double.infinity,
         child: Semantics(
           button: !preview,
@@ -77,12 +81,15 @@ class SponsorCreative extends StatelessWidget {
           child: InkWell(
             onTap: preview
                 ? null
-                : () => showDialog<void>(
+                : () async {
+                    onCardVisibilityChanged?.call(true);
+                    try {
+                      await showDialog<void>(
                     context: context,
                     builder: (context) => AlertDialog(
                       title: Text(name),
                       content: SizedBox(
-                        width: 480,
+                        width: 680,
                         child: SingleChildScrollView(
                           child: _image(bytes, full: true),
                         ),
@@ -101,19 +108,21 @@ class SponsorCreative extends StatelessWidget {
                         ),
                       ],
                     ),
-                  ),
-            child: Row(
-              children: [
-                Expanded(child: Center(child: _image(bytes))),
-                const Icon(Icons.open_in_full, size: 18),
-              ],
+                      );
+                    } finally {
+                      onCardVisibilityChanged?.call(false);
+                    }
+                  },
+            child: Tooltip(
+              message: preview ? 'Visiting card preview' : 'Tap to enlarge',
+              child: _image(bytes),
             ),
           ),
         ),
       );
     }
     return SizedBox(
-      height: 80,
+      height: height,
       child: Row(
         children: [
           if (bytes != null) ...[

@@ -8,9 +8,8 @@ HOST = "site117081.siteasp.net"
 USER = "site117081_ciweb"
 BASE = "https://snhub.runasp.net"
 HOST_KEY = "AAAAC3NzaC1lZDI1NTE5AAAAIGXHt3StlKuaaewYkw6gJUy41XlfjSGxFLEkpNhJYvcm"
-BASELINE = b"5e6e820187461df51d08f448674dd96deba36605/50437695652"
+BASELINE = b"52425a096d592788052456506de3c3486a382b9e"
 REVISION = os.environ["GITHUB_SHA"].encode()
-OFFLINE = b"Staging sponsor upgrade " + REVISION
 pkg = Path(sys.argv[1])
 files = {}
 for f in pkg.rglob("*"):
@@ -20,9 +19,9 @@ for f in pkg.rglob("*"):
     p = f.relative_to(pkg).as_posix()
     assert not p.startswith("wwwroot/") and all(part not in (".","..") for part in PurePosixPath(p).parts)
     assert f.name.lower() != "app_offline.htm"
-    assert p == "communityApi.dll" or p.startswith("web/")
+    assert p.startswith("web/")
     files[p] = f
-assert len(files) > 30 and "communityApi.dll" in files
+assert len(files) > 30
 assert files["web/deployment-revision.txt"].read_bytes() == REVISION
 js = files["web/main.dart.js"].read_bytes()
 assert b"https://snhub.runasp.net" in js and b"https://nhub.runasp.net" not in js
@@ -70,7 +69,7 @@ with paramiko.SSHClient() as client:
         dirs = {"."}
         prior = {}
         changed = {}
-        ordered = sorted(files, key=lambda p: (p == "web/index.html", p == "communityApi.dll", p))
+        ordered = sorted(files, key=lambda p: (p == "web/deployment-revision.txt", p == "web/index.html", p))
         for path in ordered:
             for parent in reversed(PurePosixPath(path).parents):
                 d = str(parent)
@@ -94,25 +93,19 @@ with paramiko.SSHClient() as client:
                 assert stat.S_ISDIR(s.lstat(d).st_mode)
             s.putfo(io.BytesIO(data),path,file_size=len(data),confirm=True)
             assert digest(read(path)) == digest(data), "SFTP readback mismatch: " + path
-        with s.open("app_offline.htm", "wx") as marker:
-            marker.write(OFFLINE)
         written = []
         try:
             for path, data in changed.items():
                 written.append(path)
                 put(path, data)
-            assert read("app_offline.htm") == OFFLINE
-            s.remove("app_offline.htm")
         except Exception:
-            # Restore only the files touched by this run. Keep the marker if rollback fails.
+            # Restore only the static files touched by this run.
             for path in reversed(written):
                 if prior[path] is None:
                     if get_stat(path) is not None:
                         s.remove(path)
                 else:
                     put(path, prior[path])
-            if read("app_offline.htm") == OFFLINE:
-                s.remove("app_offline.htm")
             raise
         print(f"Replaced and verified {len(changed)} changed staging files.", flush=True)
 

@@ -1,25 +1,23 @@
-name: Test and deploy Home sponsor design to snhub
+name: Test and deploy Home sponsor rotation to snhub
 on:
   pull_request:
-    branches: [feature/home-sponsor-creative]
+    branches: [feature/home-sponsor-rotation]
     paths: ['.github/workflows/stage-home-sponsor.yml', 'tools/release/stage_home_sponsor.py']
 permissions:
   contents: read
 concurrency:
   group: snhub-recovery
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   test:
-    if: github.repository_id == '1375466867' && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/snhub-sponsor-creative'
+    if: github.repository_id == '1375466867' && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/snhub-sponsor-rotation'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Test API and EF migration snapshot
-        run: dotnet test communityApi.Tests/communityApi.Tests.csproj --configuration Release
       - name: Install pinned Flutter and run tests
         env:
           FLUTTER_SUPPRESS_ANALYTICS: 'true'
@@ -32,12 +30,10 @@ jobs:
           test "$(git -C "$sdk" rev-parse HEAD)" = c197ca5199e9ee5661e865596c9c07294dfab51c
           echo "$sdk/bin" >> "$GITHUB_PATH"
           "$sdk/bin/flutter" test
-      - name: Build snhub API and web overlay
+      - name: Build snhub web overlay
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/sponsor"
-          dotnet publish communityApi/communityApi.csproj -c Release -p:NeighborHubStaging=true -o "$RUNNER_TEMP/api"
-          cp "$RUNNER_TEMP/api/communityApi.dll" "$RUNNER_TEMP/sponsor/"
           flutter build web --release --base-href /web/ --dart-define=NEIGHBORHUB_ENV=staging
           mv build/web "$RUNNER_TEMP/sponsor/web"
           printf '%s' "$GITHUB_SHA" > "$RUNNER_TEMP/sponsor/web/deployment-revision.txt"
@@ -49,7 +45,7 @@ jobs:
           retention-days: 2
   staging:
     needs: test
-    if: github.repository_id == '1375466867' && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/snhub-sponsor-creative'
+    if: github.repository_id == '1375466867' && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/snhub-sponsor-rotation'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
