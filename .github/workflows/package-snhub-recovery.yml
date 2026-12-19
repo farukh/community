@@ -1,15 +1,15 @@
 # One-time staging recovery package; no secrets and no hosting writes.
 name: Package Official Updates for snhub recovery
 on:
-  push:
-    branches: [release/snhub-official-updates]
+  pull_request:
+    branches: [feature/official-updates]
     paths: ['.github/workflows/package-snhub-recovery.yml']
 permissions:
   contents: read
   actions: read
 jobs:
   package:
-    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/release/snhub-official-updates'
+    if: github.repository_id == '1375466867' && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/snhub-official-updates'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -46,7 +46,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
   probe:
-    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/release/snhub-official-updates'
+    if: github.repository_id == '1375466867' && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/snhub-official-updates'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
