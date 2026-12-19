@@ -1,0 +1,43 @@
+name: Retry verified production sponsor release after IIS lock
+on:
+  pull_request:
+    branches: [feature/production-sponsor-cards]
+    paths: ['.github/workflows/deploy-nhub-sponsor-cards.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: nhub-web-production
+  cancel-in-progress: false
+jobs:
+  deploy-production:
+    if: github.repository_id == '1375466867' && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/nhub-sponsor-cards' && github.event.pull_request.base.sha == '4957bcf107174b3755cccafb6e941e92a29d709d'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Restore the exact tested package and original rollback files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          download() {
+            local id="$1" digest="$2" name="$3"
+            curl --silent --show-error --fail --location \
+              -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/farukh/community/actions/artifacts/$id/zip" -o "$RUNNER_TEMP/$name.zip"
+            printf '%s  %s\n' "$digest" "$RUNNER_TEMP/$name.zip" | sha256sum -c -
+            unzip -q "$RUNNER_TEMP/$name.zip" -d "$RUNNER_TEMP/$name"
+          }
+          download 17303952164 8e49e05c9fd9a420d5ad5f61216c6e814e095250983fb6de84c199ee317076f4 'tested-nhub-sponsors'
+          download 17304566052 f7ac5547675b0bb7c9e936ac2bd86dffc806c2675c9da377695ad312637696ce 'nhub-pre-sponsors-rollback'
+      - name: Prepare scoped SFTP client
+        run: python3 -m venv "$RUNNER_TEMP/sftp" && "$RUNNER_TEMP/sftp/bin/pip" install paramiko==4.0.0
+      - name: Revalidate original file hashes and deploy verified production package
+        env:
+          SFTP_PASSWORD: ${{ secrets.NHUB_SFTP_PASSWORD }}
+        run: |
+          "$RUNNER_TEMP/sftp/bin/python" -m py_compile tools/release/deploy_nhub_sponsors.py
+          "$RUNNER_TEMP/sftp/bin/python" -u tools/release/deploy_nhub_sponsors.py deploy "$RUNNER_TEMP/tested-nhub-sponsors" "$RUNNER_TEMP/nhub-pre-sponsors-rollback"
