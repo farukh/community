@@ -65,7 +65,8 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
                 contact.Id, contact.Name, contact.Description, contact.PhoneNumber, contact.SecondaryNumber,
                 contact.WhatsAppNumber, category.Name,
                 includeCreative && slot.Placement == PromotionRules.Home && slot.Promotion.ShowVisitingCard,
-                includeCreative && slot.Placement == PromotionRules.Home ? slot.Promotion.HomeImage : null) }
+                includeCreative && slot.Placement == PromotionRules.Home ? slot.Promotion.HomeImage : null,
+                includeCreative && slot.Placement == PromotionRules.Home ? slot.PromotionId : null) }
         ).ToListAsync(ct);
         var eligible = visible.Where(x => PromotionRules.CanEnable(x.Category)).ToList();
         return new(

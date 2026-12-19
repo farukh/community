@@ -19,7 +19,10 @@ public sealed record PromotionDto(int Id, int ContactId, string BusinessName,
 
 public sealed record PublicPromotionDto(int ContactId, string Name, string? Description,
     string? PhoneNumber, string? SecondaryNumber, string? WhatsAppNumber = null,
-    string? CategoryName = null, bool ShowVisitingCard = false, byte[]? HomeImage = null);
+    string? CategoryName = null, bool ShowVisitingCard = false, byte[]? HomeImage = null,
+    int? BookingId = null);
+public sealed record RecordHomeSponsorEvent(string Kind);
+public sealed record HomeSponsorStatsDto(long Impressions, long CallTaps, long WhatsAppTaps);
 public sealed record PublicPromotionsDto(PublicPromotionDto? Home, int? FeaturedContactId);
 public sealed record ActivePromotionsDto(IReadOnlyList<PublicPromotionDto> HomeSponsors, IReadOnlyList<int> FeaturedContactIds,
     DateTimeOffset? HomeSponsorsExpiresAtUtc = null);

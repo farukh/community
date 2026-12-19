@@ -40,6 +40,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<ContactCategory> ContactCategories => Set<ContactCategory>();
     public DbSet<Promotion> Promotions => Set<Promotion>();
+    public DbSet<HomeSponsorDay> HomeSponsorDays => Set<HomeSponsorDay>();
     public DbSet<PromotionSlot> PromotionSlots => Set<PromotionSlot>();
     public DbSet<PromotionPayment> PromotionPayments => Set<PromotionPayment>();
 
@@ -78,6 +79,12 @@ public class ApplicationDbContext : DbContext
             entity.Property(x => x.AmountBilled).HasPrecision(12, 2);
             entity.Property(x => x.AmountReceived).HasPrecision(12, 2);
             entity.Property(x => x.Version).IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<HomeSponsorDay>(entity =>
+        {
+            entity.HasKey(x => new { x.PromotionId, x.Day });
+            entity.HasOne<Promotion>().WithMany().HasForeignKey(x => x.PromotionId);
         });
 
         modelBuilder.Entity<PromotionSlot>(entity =>

@@ -1,5 +1,6 @@
 
 using System.Text;
+using System.Threading.RateLimiting;
 using Community.Api.Data;
 using Community.Api.Models;
 using Community.Api.Models.WaterSupply;
@@ -7,6 +8,7 @@ using Community.Api.Services;
 using Community.Api.Services.Notifications;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -89,6 +91,17 @@ builder.Services
     });
 
 builder.Services.AddAuthorization();
+// Bound load on the anonymous best-effort reporting endpoint without retaining IPs.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("home-sponsor-stats", settings =>
+    {
+        settings.PermitLimit = 180;
+        settings.Window = TimeSpan.FromMinutes(1);
+        settings.QueueLimit = 0;
+    });
+});
 builder.Services.AddScoped<WaterSupplyService>();
 
 builder.Services.Configure<FirebaseOptions>(
@@ -150,6 +163,7 @@ app.Use(async (context, next) =>
 #endif
 
 app.UseCors("Frontend");
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();

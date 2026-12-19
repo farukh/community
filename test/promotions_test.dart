@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:community/core/network/api_client.dart';
 import 'package:community/data/repositories/promotions_repository.dart';
 import 'package:community/features/promotions/home_sponsor.dart';
+import 'package:community/features/dashboard/screens/admin_home_sponsor_stats_dialog.dart';
 import 'package:community/features/home/home_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +14,74 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  testWidgets('only a visible live Home card counts; action taps are separate', (
+    tester,
+  ) async {
+    final requests = <String>[];
+    final repository = PromotionsRepository(
+      api: ApiClient(client: MockClient((request) async {
+        if (request.method == 'POST') {
+          expect(request.url.path, '/api/promotions/901/home-events');
+          requests.add(request.body);
+          return http.Response('', 204);
+        }
+        return http.Response(
+          '{"homeSponsors":[{"name":"Local Bakery","bookingId":901,'
+          '"phoneNumber":"+923001234567"}]}',
+          200,
+        );
+      })),
+    );
+    final scroll = ScrollController();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(
+        controller: scroll,
+        child: Column(children: [
+          const SizedBox(height: 900),
+          HomeSponsor(repository: repository),
+          const SizedBox(height: 600),
+        ]),
+      )),
+    ));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(requests, isEmpty);
+    scroll.jumpTo(720);
+    await tester.pump();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(requests, ['{"kind":"impression"}']);
+    await tester.tap(find.text('Call +923001234567'));
+    await tester.pumpAndSettle();
+    expect(requests, ['{"kind":"impression"}', '{"kind":"call"}']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    scroll.dispose();
+    repository.dispose();
+  });
+
+  testWidgets('admin Home stats shows counts without implying unique reach', (
+    tester,
+  ) async {
+    final repository = _SponsorStatsRepository();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: AdminHomeSponsorStatsDialog(
+        repository: repository, bookingId: 901, business: 'Local Bakery',
+      )),
+    ));
+    await tester.pumpAndSettle();
+    expect(repository.selected, 901);
+    expect(find.text('Ad views: 12'), findsOneWidget);
+    expect(find.text('Call button taps: 2'), findsOneWidget);
+    expect(find.text('WhatsApp button taps: 1'), findsOneWidget);
+    expect(find.textContaining('Views are not unique people'), findsOneWidget);
+    expect(find.text('Change dates'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repository.dispose();
+  });
 
   testWidgets('shared sponsors rotate, arrows reset the timer, and pause works', (
     tester,
@@ -345,4 +414,16 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     repository.dispose();
   });
+}
+
+class _SponsorStatsRepository extends PromotionsRepository {
+  int? selected;
+
+  @override
+  Future<Map<String, dynamic>> homeStats(
+    int id, String from, String through,
+  ) async {
+    selected = id;
+    return {'impressions': 12, 'callTaps': 2, 'whatsAppTaps': 1};
+  }
 }

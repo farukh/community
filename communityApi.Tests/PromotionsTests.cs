@@ -249,6 +249,60 @@ public class PromotionsTests
             .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>()).Roles);
     }
 
+    [Fact]
+    public async Task Home_sponsor_reporting_counts_active_bookings_only_in_Pakistan_date_ranges()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var clock = new TestClock();
+        var admin = new AdminPromotionsController(db, clock);
+        var events = new HomeSponsorEventsController(db, clock);
+        var stats = new AdminHomeSponsorStatsController(db, clock);
+        var feed = new PromotionsController(db, clock);
+        var home = await Book(admin, PromotionPackage.Both, 5, shared: true);
+        var featured = await Book(admin, PromotionPackage.Featured, 2);
+        var different = await Book(admin, PromotionPackage.Home, 4, shared: true);
+
+        Assert.IsType<BadRequestResult>(await events.Record(home.Id, new("open"), Ct));
+        Assert.IsType<NotFoundResult>(await events.Record(home.Id, new("impression"), Ct));
+        Assert.Equal(new HomeSponsorStatsDto(0, 0, 0), (await stats.Get(home.Id, Start, Start, Ct)).Value);
+        await admin.RecordPayment(home.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
+        await admin.RecordPayment(featured.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
+        Assert.IsType<NotFoundResult>(await events.Record(featured.Id, new("impression"), Ct));
+        Assert.Null(Assert.Single((await feed.ActiveV11(Ct)).HomeSponsors).BookingId);
+        Assert.Equal(home.Id, Assert.Single((await feed.ActiveV11(Ct, true)).HomeSponsors).BookingId);
+        Assert.IsType<BadRequestResult>(await events.Record(home.Id, new("call"), Ct));
+        Assert.IsType<NoContentResult>(await events.Record(home.Id, new("impression"), Ct));
+        Assert.IsType<NoContentResult>(await events.Record(home.Id, new("impression"), Ct));
+        Assert.IsType<NoContentResult>(await events.Record(home.Id, new("whatsapp"), Ct));
+        Assert.Equal(new HomeSponsorStatsDto(2, 0, 1), (await stats.Get(home.Id, Start, Start, Ct)).Value);
+        Assert.Equal(new HomeSponsorStatsDto(0, 0, 0), (await stats.Get(different.Id, Start, Start, Ct)).Value);
+        Assert.IsType<NotFoundResult>((await stats.Get(featured.Id, Start, Start, Ct)).Result);
+
+        clock.Now = new DateTimeOffset(2027, 1, 1, 19, 0, 0, TimeSpan.Zero); // Midnight PKT
+        Assert.IsType<NotFoundResult>(await events.Record(home.Id, new("impression"), Ct));
+        Assert.Equal(new HomeSponsorStatsDto(0, 0, 0),
+            (await stats.Get(home.Id, Start.AddDays(1), Start.AddDays(1), Ct)).Value);
+        Assert.Equal(new HomeSponsorStatsDto(2, 0, 1), (await stats.Get(home.Id, Start, Start, Ct)).Value);
+        Assert.IsType<BadRequestObjectResult>((await stats.Get(home.Id, Start, Start.AddDays(2), Ct)).Result);
+        Assert.Equal(Start, (await db.HomeSponsorDays.SingleAsync()).Day);
+    }
+
+    [Fact]
+    public void Sponsor_reporting_migration_is_additive_and_read_access_is_admin_only()
+    {
+        using var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer("Server=localhost;Database=ToolingOnly;Integrated Security=true").Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+        var sql = db.GetService<IMigrator>().GenerateScript(
+            "20261219050000_AddHomeSponsorCreative", "20261219140000_AddHomeSponsorReporting");
+        Assert.Contains("CREATE TABLE [HomeSponsorDays]", sql);
+        Assert.DoesNotContain("DROP", sql);
+        Assert.Equal("Admin", Assert.Single(typeof(AdminHomeSponsorStatsController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>()).Roles);
+    }
+
     private static PromotionDto GetOk(ActionResult<PromotionDto> result) =>
         Assert.IsType<PromotionDto>(Assert.IsType<OkObjectResult>(result.Result).Value);
 

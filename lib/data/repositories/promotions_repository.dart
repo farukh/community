@@ -163,6 +163,21 @@ class PromotionsRepository {
         .toList(growable: false);
   }
 
+  Future<void> reportHomeSponsorEvent(int id, String kind) async {
+    try {
+      await _api.post('/api/promotions/$id/home-events', body: {'kind': kind});
+    } catch (_) {
+      // Optional online analytics: never delay resident actions or replay offline.
+    }
+  }
+
+  Future<Map<String, dynamic>> homeStats(
+    int id, String from, String through,
+  ) async => (await _api.get(
+    '$_admin/$id/home-stats?from=$from&through=$through',
+    auth: true,
+  ) as Map<String, dynamic>);
+
   Future<List<Map<String, dynamic>>> bookings() async =>
       (await _api.get(_admin, auth: true) as List).cast<Map<String, dynamic>>();
 
