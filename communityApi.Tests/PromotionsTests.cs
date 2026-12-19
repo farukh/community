@@ -41,6 +41,57 @@ public class PromotionsTests
     }
 
     [Fact]
+    public void Sponsor_migration_is_additive()
+    {
+        using var db = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseSqlServer("Server=localhost;Database=ModelOnly;Integrated Security=true")
+                .Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+        var sql = db.GetService<IMigrator>().GenerateScript(
+            "20261215213000_AddNoDefaultBlockWaterReminder", "20261219050000_AddHomeSponsorCreative");
+        Assert.Contains("ALTER TABLE [Promotions] ADD [HomeImage]", sql);
+        Assert.Contains("ALTER TABLE [Promotions] ADD [ShowVisitingCard]", sql);
+        Assert.DoesNotContain("DROP", sql);
+    }
+
+    [Fact]
+    public async Task Home_design_is_separate_from_payment_and_only_visible_for_active_home()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var clock = new TestClock();
+        var admin = new AdminPromotionsController(db, clock);
+        var publicFeed = new PromotionsController(db, clock);
+        var card = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jqGQAAAAASUVORK5CYII=");
+        var home = await Book(admin, PromotionPackage.Both, 1);
+        var featured = await Book(admin, PromotionPackage.Featured, 2);
+
+        Assert.IsType<BadRequestObjectResult>(await admin.SetHomeCreative(home.Id, new(true, null), Ct));
+        Assert.IsType<BadRequestObjectResult>(await admin.SetHomeCreative(home.Id, new(false, [1, 2, 3]), Ct));
+        Assert.IsType<BadRequestObjectResult>(await admin.SetHomeCreative(featured.Id, new(false, card), Ct));
+        Assert.IsType<NoContentResult>(await admin.SetHomeCreative(home.Id, new(false, card), Ct));
+        Assert.Empty((await publicFeed.ActiveV11(Ct, includeCreative: true)).HomeSponsors);
+        Assert.False((await admin.GetHomeCreative(home.Id, Ct)).Value!.ShowVisitingCard);
+
+        await admin.RecordPayment(home.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
+        Assert.Null(Assert.Single((await publicFeed.ActiveV11(Ct)).HomeSponsors).HomeImage);
+        var logo = Assert.Single((await publicFeed.ActiveV11(Ct, includeCreative: true)).HomeSponsors);
+        Assert.False(logo.ShowVisitingCard);
+        Assert.Equal(card, logo.HomeImage);
+
+        Assert.IsType<NoContentResult>(await admin.SetHomeCreative(home.Id, new(true, card), Ct));
+        var visible = Assert.Single((await publicFeed.ActiveV11(Ct, includeCreative: true)).HomeSponsors);
+        Assert.True(visible.ShowVisitingCard);
+        Assert.Equal(card, visible.HomeImage);
+        Assert.IsType<NoContentResult>(await admin.SetHomeCreative(home.Id, new(false, null), Ct));
+        Assert.Null(Assert.Single((await publicFeed.ActiveV11(Ct, includeCreative: true)).HomeSponsors).HomeImage);
+        Assert.Single(await db.PromotionPayments.ToListAsync());
+    }
+
+    [Fact]
     public async Task Featured_capacity_is_per_category_and_exclusive_Home_uses_all_lanes()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");

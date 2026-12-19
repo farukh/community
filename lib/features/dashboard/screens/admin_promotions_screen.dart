@@ -6,6 +6,7 @@ import '../../../core/network/api_client.dart';
 import '../../../data/repositories/contacts_repository.dart';
 import '../../../data/repositories/promotions_repository.dart';
 import '../admin_common.dart';
+import 'admin_home_creative_dialog.dart';
 
 class AdminPromotionsScreen extends StatefulWidget {
   const AdminPromotionsScreen({
@@ -392,6 +393,27 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
     }
   }
 
+  Future<void> _homeCreative(Map<String, dynamic> row) async {
+    setState(() => _busy = true);
+    try {
+      final id = row['id'] as int;
+      final creative = await _repo.homeCreative(id);
+      if (!mounted) return;
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AdminHomeCreativeDialog(
+          name: row['businessName'] as String,
+          initial: creative,
+          save: (fields) => _repo.setHomeCreative(id, fields),
+        ),
+      );
+    } catch (error) {
+      if (mounted) handleAdminError(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _change(Map<String, dynamic> row, String action) async {
     if (action == 'payment') {
       await _payment(row);
@@ -586,6 +608,12 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
                             status == 'Paused' ? 'resume' : 'pause',
                           ),
                     child: Text(status == 'Paused' ? 'Resume' : 'Pause'),
+                  ),
+                if (current &&
+                    (row['package'] == 'Home' || row['package'] == 'Both'))
+                  TextButton(
+                    onPressed: _busy ? null : () => _homeCreative(row),
+                    child: const Text('Home sponsor design'),
                   ),
                 if (current && received == 0)
                   TextButton(

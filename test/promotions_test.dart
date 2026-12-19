@@ -14,6 +14,86 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
+  testWidgets('shared sponsors rotate, arrows reset the timer, and pause works', (
+    tester,
+  ) async {
+    final repository = PromotionsRepository(
+      api: ApiClient(client: MockClient((_) async => http.Response(
+        '{"homeSponsors":[{"name":"Local Bakery"},{"name":"Valley Grocer"}]}',
+        200,
+      ))),
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: HomeSponsor(repository: repository)),
+    ));
+    await tester.pumpAndSettle();
+    String shown() => find.text('Local Bakery').evaluate().isNotEmpty
+        ? 'Local Bakery' : 'Valley Grocer';
+    final first = shown();
+    await tester.pump(const Duration(seconds: 5));
+    expect(shown(), isNot(first));
+
+    await tester.pump(const Duration(seconds: 4));
+    await tester.tap(find.byTooltip('Previous sponsor'));
+    await tester.pump();
+    expect(shown(), first);
+    await tester.pump(const Duration(seconds: 4));
+    expect(shown(), first);
+    await tester.pump(const Duration(seconds: 1));
+    expect(shown(), isNot(first));
+
+    await tester.tap(find.byTooltip('Pause rotation'));
+    await tester.pump();
+    final paused = shown();
+    await tester.pump(const Duration(seconds: 10));
+    expect(shown(), paused);
+    await tester.tap(find.byTooltip('Next sponsor'));
+    await tester.pump();
+    expect(shown(), isNot(paused));
+    expect(find.byTooltip('Resume rotation'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repository.dispose();
+  });
+
+  testWidgets('a visiting card uses the larger slot and pauses while enlarged', (
+    tester,
+  ) async {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNs9z3NwMAAAAflAaHunDkwAAAAAElFTkSuQmCC';
+    final repository = PromotionsRepository(
+      api: ApiClient(client: MockClient((_) async => http.Response(
+        '{"homeSponsors":['
+        '{"name":"Local Bakery","homeImage":"$png","showVisitingCard":true},'
+        '{"name":"Valley Grocer","homeImage":"$png","showVisitingCard":true}]}',
+        200,
+      ))),
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: Center(child: SizedBox(
+        width: 320, child: HomeSponsor(repository: repository),
+      ))),
+    ));
+    await tester.pumpAndSettle();
+    final banner = find.byTooltip('Tap to enlarge');
+    expect(tester.getSize(banner).height, 104);
+    expect(tester.getSize(banner).width, greaterThan(300));
+    await tester.tap(banner);
+    await tester.pumpAndSettle();
+    final name = find.text('Local Bakery').evaluate().isNotEmpty
+        ? 'Local Bakery' : 'Valley Grocer';
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text(name), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    bool sameCard() => tester.widgetList<Image>(find.byType(Image)).any(
+      (image) => image.semanticLabel == 'Visiting card for $name',
+    );
+    expect(sameCard(), isTrue);
+    await tester.pump(const Duration(seconds: 5));
+    expect(sameCard(), isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repository.dispose();
+  });
+
   testWidgets(
     'last eligible Home card survives an offline cold start briefly',
     (tester) async {
@@ -215,7 +295,7 @@ void main() {
     repository.dispose();
   });
 
-  testWidgets('shared Home sponsors change with arrows and no timed slide', (
+  testWidgets('reduced motion keeps shared sponsors manual', (
     tester,
   ) async {
     final repository = PromotionsRepository(
@@ -230,6 +310,10 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: child!,
+        ),
         home: Scaffold(body: HomeSponsor(repository: repository)),
       ),
     );
