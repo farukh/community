@@ -41,6 +41,21 @@ public class PromotionsTests
     }
 
     [Fact]
+    public void Sponsor_migration_is_additive()
+    {
+        using var db = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseSqlServer("Server=localhost;Database=ModelOnly;Integrated Security=true")
+                .Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+        var sql = db.GetService<IMigrator>().GenerateScript(
+            "20261219040000_OfficialUpdates", "20261219050000_AddHomeSponsorCreative");
+        Assert.Contains("ALTER TABLE [Promotions] ADD [HomeImage]", sql);
+        Assert.Contains("ALTER TABLE [Promotions] ADD [ShowVisitingCard]", sql);
+        Assert.DoesNotContain("DROP", sql);
+    }
+
+    [Fact]
     public async Task Home_design_is_separate_from_payment_and_only_visible_for_active_home()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
