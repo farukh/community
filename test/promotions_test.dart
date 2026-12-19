@@ -295,7 +295,7 @@ void main() {
     repository.dispose();
   });
 
-  testWidgets('shared Home sponsors change with arrows and no timed slide', (
+  testWidgets('reduced motion keeps shared sponsors manual', (
     tester,
   ) async {
     final repository = PromotionsRepository(
@@ -310,6 +310,10 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: child!,
+        ),
         home: Scaffold(body: HomeSponsor(repository: repository)),
       ),
     );
