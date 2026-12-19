@@ -19,7 +19,7 @@ USER = "site115877_ciweb"
 PUBLIC = "https://nhub.runasp.net"
 KEY = "AAAAC3NzaC1lZDI1NTE5AAAAIGXHt3StlKuaaewYkw6gJUy41XlfjSGxFLEkpNhJYvcm"
 BASELINE_REVISION = "3f307c7f68bd7d7e508160d4116b34ff2ba8a888/50278803866/1"
-PACKAGE_REVISION = os.environ["GITHUB_SHA"]
+PACKAGE_REVISION = "28b65239bfde597391bd7eadda5c605ab70ada08"
 MARKER = "NeighborHub release " + os.environ.get("GITHUB_RUN_ID", "local") + "\n"
 PROTECTED = {"web.config", "app_offline.htm"}
 EXPECTED_KEYS = {"dayBeforeMessage", "dayBeforeMinutes", "noDefaultBlockMessage",
@@ -70,7 +70,17 @@ def put(sftp, path, data):
             assert stat.S_ISDIR(sftp.lstat(current).st_mode), "Not a directory: " + current
     if exists(sftp,path):
         assert stat.S_ISREG(sftp.lstat(path).st_mode), "Not a plain file: " + path
-    sftp.putfo(io.BytesIO(data), path, file_size=len(data), confirm=True)
+    for attempt in range(10):
+        try:
+            sftp.putfo(io.BytesIO(data), path, file_size=len(data), confirm=True)
+            break
+        except OSError as error:
+            # IIS can return 503 before the old worker releases its DLL.
+            message = str(error).lower()
+            if path != "communityApi.dll" or "used by another process" not in message or attempt == 9:
+                raise
+            print("Waiting for IIS to release the verified production API file.", flush=True)
+            time.sleep(5)
     assert sha(get(sftp,path)) == sha(data), "SFTP readback mismatch: " + path
 
 def connect():
@@ -188,6 +198,7 @@ def deploy(s, files, backup):
     attempted=[]
     try:
         offline(s)
+        time.sleep(8)
         for index, path in enumerate(change, 1):
             if index == 1 or index % 20 == 0:
                 print(f"Upload progress: {index}/{len(change)} files", flush=True)
