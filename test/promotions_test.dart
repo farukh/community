@@ -70,10 +70,14 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(body: AdminHomeSponsorStatsDialog(
         repository: repository, bookingId: 901, business: 'Local Bakery',
+        bookingStart: DateTime(2026, 12, 19), bookingEnd: DateTime(2027, 1, 18),
+        todayOverride: DateTime(2026, 12, 22),
       )),
     ));
     await tester.pumpAndSettle();
     expect(repository.selected, 901);
+    expect(find.text('Campaign: 2026-12-19 to 2027-01-18 (PKT)'), findsOneWidget);
+    expect(find.text('Report: 2026-12-19 to 2026-12-22 (PKT)'), findsOneWidget);
     expect(find.text('Ad views: 12'), findsOneWidget);
     expect(find.text('Call button taps: 2'), findsOneWidget);
     expect(find.text('WhatsApp button taps: 1'), findsOneWidget);
@@ -81,6 +85,25 @@ void main() {
     expect(find.text('Change dates'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     repository.dispose();
+  });
+
+  testWidgets('future campaign does not request report and expired campaign ends at booking end', (tester) async {
+    final repo = _SponsorStatsRepository();
+    Future<void> show(DateTime start, DateTime end) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: AdminHomeSponsorStatsDialog(
+        key: ValueKey(start), repository: repo, bookingId: 901, business: 'Local Bakery',
+        bookingStart: start, bookingEnd: end, todayOverride: DateTime(2026, 12, 22),
+      ))));
+      await tester.pumpAndSettle();
+    }
+    await show(DateTime(2026, 12, 24), DateTime(2027, 1, 24));
+    expect(repo.selected, isNull);
+    expect(find.textContaining('This campaign has not started'), findsOneWidget);
+    await show(DateTime(2026, 11, 10), DateTime(2026, 11, 30));
+    expect(repo.selected, 901);
+    expect(find.text('Report: 2026-11-10 to 2026-11-30 (PKT)'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.dispose();
   });
 
   testWidgets('shared sponsors rotate, arrows reset the timer, and pause works', (

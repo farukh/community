@@ -4,6 +4,7 @@ import '../../data/repositories/promotions_repository.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_strings.dart';
 import '../../core/responsive/layout_breakpoints.dart';
+import '../assistant/assistant_screen.dart';
 import '../community_services/community_services_scope.dart';
 import '../community_services/service_contact_card.dart';
 import '../contacts/contacts_screen.dart';
@@ -178,6 +179,7 @@ class WebHomePage extends StatelessWidget {
                         repository: promotionsRepository,
                         isActive: isActive,
                       ),
+                      if (askNeighborHubEnabled) const AskNeighborHubEntry(),
                       _ServiceRows(tiles: services, maxColumns: 3),
                     ],
                   ),
