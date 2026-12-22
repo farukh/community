@@ -30,16 +30,16 @@ jobs:
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY/actions"
-          gh api "$repo/runs/51069746225" | jq -e '
-            .head_sha == "4592186d21b8f187b1aeb2e8a000c77d9b67a7e7"
+          gh api "$repo/runs/51096646844" | jq -e '
+            .head_sha == "109585299c4570ca53e57b079b47bb211c58e8e1"
             and .event == "pull_request" and .conclusion == "success"
-            and .name == "Water Supply Tests" and .head_branch == "feature/ask-neighborhub-staging-beta"
+            and .name == "Water Supply Tests" and .head_branch == "feature/ask-neighborhub-language-polish"
           ' >/dev/null
-          gh api "$repo/artifacts/17551381955/zip" > "$RUNNER_TEMP/api.zip"
-          gh api "$repo/artifacts/17552112868/zip" > "$RUNNER_TEMP/web.zip"
+          gh api "$repo/artifacts/17563622643/zip" > "$RUNNER_TEMP/api.zip"
+          gh api "$repo/artifacts/17562953538/zip" > "$RUNNER_TEMP/web.zip"
           printf '%s  %s\n' \
-            0755838ce969dfd3e5687f67f352ff8f011d102bce4022be2a3bf7b8b91d0c77 "$RUNNER_TEMP/api.zip" \
-            011b48ddd0f6ecda8e051e8d78991892bedd5dec3c781c6c197abe2daf1cd540 "$RUNNER_TEMP/web.zip" | sha256sum --check
+            7decee07712c2785a0bb6bf22b6269c2260277793ed6f188f5ee7eef4ec86936 "$RUNNER_TEMP/api.zip" \
+            66b150652251be5443735092b7efd67ae93717d6b6b9c524533bb76c9dd18181 "$RUNNER_TEMP/web.zip" | sha256sum --check
       - name: Test existing staging overlay and install pinned client
         run: |
           (cd tools/release && python3 -m unittest test_release_snhub_reporting)
@@ -54,13 +54,13 @@ jobs:
           from pathlib import Path
           import release_snhub_reporting as r
 
-          r.LIVE_BASELINE = b"d16c22ce1dd9b897d7c9bc8935a2046779bf29e9"
-          r.TARGET = b"4592186d21b8f187b1aeb2e8a000c77d9b67a7e7"
+          r.LIVE_BASELINE = b"4592186d21b8f187b1aeb2e8a000c77d9b67a7e7"
+          r.TARGET = b"109585299c4570ca53e57b079b47bb211c58e8e1"
           root = Path(os.environ["RUNNER_TEMP"])
           files = r.load_overlay(root/"api.zip", root/"web.zip")
           del files["communityApi.dll"]
           r.require(all(name.startswith("web/") for name in files), "Not a web-only overlay")
-          r.require(b"Ask NeighborHub" in files["web/main.dart.js"], "Assistant missing from web bundle")
+          r.require(b"Ask NeighborHub" in files["web/main.dart.js"] and b"NEIGHBORHUB KA JAWAB" in files["web/main.dart.js"], "Multilingual assistant missing from web bundle")
           r.require(r.request("/"+r.MARKER) == (200,r.LIVE_BASELINE), "Unexpected live baseline")
           for path in ("/api/official-updates", "/api/water-supply/societies", "/api/water-supply/reminder-settings"):
               r.require(r.request(path)[0] == 200, "Staging API unhealthy")
