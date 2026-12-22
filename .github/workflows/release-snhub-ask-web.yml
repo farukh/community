@@ -1,0 +1,98 @@
+name: Publish Ask NeighborHub to snhub web
+on:
+  workflow_dispatch:
+    inputs:
+      publish_to_snhub:
+        description: Publish verified web files to snhub only
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: snhub-recovery
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: monsterasp_staging
+    timeout-minutes: 25
+    env:
+      INPUT_PUBLISH: ${{ inputs.publish_to_snhub }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify exact tested source and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$repo/runs/51069746225" | jq -e '
+            .head_sha == "4592186d21b8f187b1aeb2e8a000c77d9b67a7e7"
+            and .event == "pull_request" and .conclusion == "success"
+            and .name == "Water Supply Tests" and .head_branch == "feature/ask-neighborhub-staging-beta"
+          ' >/dev/null
+          gh api "$repo/artifacts/17551381955/zip" > "$RUNNER_TEMP/api.zip"
+          gh api "$repo/artifacts/17552112868/zip" > "$RUNNER_TEMP/web.zip"
+          printf '%s  %s\n' \
+            0755838ce969dfd3e5687f67f352ff8f011d102bce4022be2a3bf7b8b91d0c77 "$RUNNER_TEMP/api.zip" \
+            011b48ddd0f6ecda8e051e8d78991892bedd5dec3c781c6c197abe2daf1cd540 "$RUNNER_TEMP/web.zip" | sha256sum --check
+      - name: Test existing staging overlay and install pinned client
+        run: |
+          (cd tools/release && python3 -m unittest test_release_snhub_reporting)
+          python3 -m venv "$RUNNER_TEMP/sftp"
+          "$RUNNER_TEMP/sftp/bin/pip" install 'paramiko==4.0.0'
+      - name: Verify and publish web only
+        env:
+          SFTP_PASSWORD: ${{ secrets.SNHUB_SFTP_PASSWORD }}
+        run: |
+          PYTHONPATH=tools/release "$RUNNER_TEMP/sftp/bin/python" -u - <<'PY'
+          import base64, os
+          from pathlib import Path
+          import release_snhub_reporting as r
+
+          r.LIVE_BASELINE = b"d16c22ce1dd9b897d7c9bc8935a2046779bf29e9"
+          r.TARGET = b"4592186d21b8f187b1aeb2e8a000c77d9b67a7e7"
+          root = Path(os.environ["RUNNER_TEMP"])
+          files = r.load_overlay(root/"api.zip", root/"web.zip")
+          del files["communityApi.dll"]
+          r.require(all(name.startswith("web/") for name in files), "Not a web-only overlay")
+          r.require(b"Ask NeighborHub" in files["web/main.dart.js"], "Assistant missing from web bundle")
+          r.require(r.request("/"+r.MARKER) == (200,r.LIVE_BASELINE), "Unexpected live baseline")
+          for path in ("/api/official-updates", "/api/water-supply/societies", "/api/water-supply/reminder-settings"):
+              r.require(r.request(path)[0] == 200, "Staging API unhealthy")
+          with r.paramiko.SSHClient() as client:
+              client.get_host_keys().add(r.SSH_HOST,"ssh-ed25519",r.paramiko.Ed25519Key(data=base64.b64decode(r.SSH_KEY)))
+              client.set_missing_host_key_policy(r.paramiko.RejectPolicy())
+              client.connect(r.SSH_HOST,port=22,username=r.SSH_USER,password=os.environ["SFTP_PASSWORD"],
+                             allow_agent=False,look_for_keys=False,timeout=20,auth_timeout=20,banner_timeout=20)
+              with client.open_sftp() as sftp:
+                  sftp.get_channel().settimeout(75)
+                  r.require(sftp.normalize(".") == "/", "Unexpected staging root")
+                  try:
+                      sftp.lstat(r.OFFLINE)
+                  except FileNotFoundError:
+                      pass
+                  else:
+                      raise RuntimeError("Staging already offline")
+                  prior = r.snapshot(sftp, files)
+                  r.require(prior[r.MARKER] == r.LIVE_BASELINE and prior["web/main.dart.js"] is not None, "Unexpected file baseline")
+                  r.require(r.digest(r.request("/web/main.dart.js")[1]) == r.digest(prior["web/main.dart.js"]), "Live JS differs from SFTP")
+                  print("Web-only preflight passed; no API or database file in overlay.")
+                  if os.environ.get("INPUT_PUBLISH") == "true":
+                      r.deploy(sftp, files, prior, root/"snhub-ask-web-rollback")
+                      print("Verified Ask NeighborHub web-only release; API DLL and database unchanged.")
+                  else:
+                      print("Read-only preflight; no writes.")
+          PY
+      - name: Retain staging web rollback
+        if: always() && inputs.publish_to_snhub
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: snhub-ask-web-rollback
+          path: ${{ runner.temp }}/snhub-ask-web-rollback/
+          if-no-files-found: ignore
+          retention-days: 3
