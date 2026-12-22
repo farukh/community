@@ -29,7 +29,7 @@ class ResidentQuestion {
   final bool unsupportedDate;
 
   static final _aliases = <String, List<String>>{
-    'plumber': ['plumber', 'plumbers', 'plumbing', 'nalka', 'پلمبر'],
+    'plumber': ['plumber', 'plumbers', 'plumbing', 'nalka', 'nalka wala', 'پلمبر', 'نلکا'],
     'electrician': ['electrician', 'electricians', 'bijli wala', 'الیکٹریشن'],
     'carpenter': [
       'carpenter',
@@ -95,7 +95,7 @@ class ResidentQuestion {
     if (prayer) return const ResidentQuestion(ResidentIntent.prayer);
     if (shuttle) {
       // The existing data is a timetable, not a tracking service.
-      if (has(['live', 'tracking', 'location', 'where', 'kahan', 'kidhar'])) {
+      if (has(['live', 'tracking', 'location', 'where', 'kahan', 'kidhar', 'کہاں', 'لوکیشن', 'مقام'])) {
         return const ResidentQuestion(
           ResidentIntent.shuttle,
           lookup: 'timetable-only',
@@ -109,14 +109,19 @@ class ResidentQuestion {
           : has(['oleander', 'ole', 'اولینڈر'])
           ? 'oleander'
           : null;
-      final blocks = RegExp(r'(?:block|sector|بلاک)\s+([a-e])\b')
+      const blockLetters = {
+        'a':'A', 'b':'B', 'c':'C', 'd':'D', 'e':'E',
+        'اے':'A', 'بی':'B', 'سی':'C', 'ڈی':'D', 'ای':'E',
+      };
+      final blocks = RegExp(r'(?:block|sector|بلاک|سیکٹر)\s+(a|b|c|d|e|اے|بی|سی|ڈی|ای)(?=\s|$)')
           .allMatches(q)
-          .map((m) => m.group(1)!.toUpperCase())
+          .map((m) => blockLetters[m.group(1)]!)
           .toSet();
       final mentionsBlock = has([
         'block',
         'sector',
         'بلاک',
+        'سیکٹر',
         'lilly',
         'lily',
         'lil',
@@ -190,11 +195,19 @@ class ResidentQuestion {
         'ki',
         'koi',
         'chahiye',
+        'chahye',
         'batao',
         'do',
         'رابطہ',
         'نمبر',
         'فون',
+        'کا',
+        'کی',
+        'کے',
+        'کوئی',
+        'چاہیے',
+        'بتائیں',
+        'بتاؤ',
       };
       final terms = q
           .split(' ')

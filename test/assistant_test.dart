@@ -1,4 +1,5 @@
 import 'package:community/features/assistant/assistant_intent.dart';
+import 'package:community/features/assistant/assistant_language.dart';
 import 'package:community/features/assistant/assistant_service.dart';
 import 'package:community/features/assistant/assistant_screen.dart';
 import 'package:community/data/models/water_supply_model.dart';
@@ -109,6 +110,45 @@ void main() {
     expect(ResidentQuestion.parse('where is shuttle').lookup, 'timetable-only');
   });
 
+  test('detects English, Roman Urdu and mixed Urdu script', () {
+    expect(AssistantLanguage.detect('Find me a plumber'), AssistantLanguage.english);
+    expect(AssistantLanguage.detect('Next shuttle to Main Gate'), AssistantLanguage.english);
+    expect(AssistantLanguage.detect('Paani kab aayega?'), AssistantLanguage.romanUrdu);
+    expect(AssistantLanguage.detect('Plumber ka number'), AssistantLanguage.romanUrdu);
+    expect(AssistantLanguage.detect('Lilly بلاک اے کا پانی'), AssistantLanguage.urdu);
+    expect(ResidentQuestion.parse('للی بلاک اے کا پانی').block, 'A');
+    expect(ResidentQuestion.parse('شٹل کہاں ہے').lookup, 'timetable-only');
+  });
+
+  test('all response paths match language, preserving verified facts', () async {
+    SharedPreferences.setMockInitialValues({'water_default_block_id': 'LIL-A'});
+    final service = ResidentAssistantService(
+      water: _Water(),
+      waterCache: WaterScheduleCache(host: 'test-localized'),
+      contacts: _Contacts(),
+      shuttle: _Shuttle(),
+      directoryCache: PublicDirectoryCache(host: 'test-localized'),
+      utcNow: () => DateTime.utc(2026, 12, 22, 20),
+    );
+    final roman = await service.answer('Pani aaj ayega?');
+    expect(roman.message, contains('pani ki supply muqarrar hai'));
+    expect(roman.message, contains('December 23, 2026'));
+    expect(roman.blockId, 'LIL-A');
+    final urdu = await service.answer('للی بلاک اے کا پانی آج آئے گا؟');
+    expect(urdu.message, contains('پانی کی فراہمی مقرر ہے'));
+    expect(urdu.message, contains('23 دسمبر 2026'));
+    expect(urdu.blockId, 'LIL-A');
+    expect((await service.answer('پلمبر کا نمبر')).contacts.single.id, 7);
+    expect((await service.answer('پلمبر کا نمبر')).message, contains('رابطے'));
+    expect((await service.answer('plumber ka number')).message, contains('talash'));
+    expect((await service.answer('اگلی شٹل کب ہے؟')).message, contains('شٹل کی اگلی روانگی'));
+    expect((await service.answer('Shuttle kahan hai?')).message, contains('live location dastiyab nahi'));
+    expect((await service.answer('نماز کا وقت')).message, contains('نماز'));
+    expect((await service.answer('فلٹر پلانٹ')).message, contains('فلٹریشن'));
+    expect((await service.answer('Mera naam kya hai?')).message, contains('Main pani'));
+    expect((await service.answer('آج موسم کیسا ہے؟')).message, contains('میں پانی'));
+  });
+
   test('no default means no network request or guessed block', () async {
     final repo = _Water();
     final service = ResidentAssistantService(water: repo);
@@ -217,10 +257,27 @@ void main() {
     await tester.tap(find.text('Ask'));
     await tester.pumpAndSettle();
     expect(find.textContaining('I can help with water supply'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    expect(find.byKey(const ValueKey('assistant-answer-card')), findsOneWidget);
+    final emphasized = tester.widget<SelectableText>(find.byKey(const ValueKey('assistant-answer-text')));
+    expect(emphasized.style!.fontSize, 18);
     await tester.tap(find.text('When is my water supply?'));
     await tester.pumpAndSettle();
     expect(find.textContaining('choose your default block'), findsOneWidget);
     expect(find.text('Open Water Supply'), findsOneWidget);
+  });
+
+  testWidgets('Urdu submission clears field and uses RTL answer', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: AskNeighborHubScreen(
+      service: ResidentAssistantService(water: _Water()),
+    )));
+    await tester.enterText(find.byType(TextField), 'پانی کب آئے گا؟');
+    await tester.tap(find.text('Ask'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    final answer = tester.widget<SelectableText>(find.byKey(const ValueKey('assistant-answer-text')));
+    expect(answer.textDirection, TextDirection.rtl);
+    expect(answer.data, contains('ڈیفالٹ بلاک'));
   });
 
   test('staging-only entry gate', () {
