@@ -624,6 +624,8 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
                         repository: _repo,
                         bookingId: row['id'] as int,
                         business: row['businessName'] as String,
+                        bookingStart: DateTime.parse(row['startsOn'] as String),
+                        bookingEnd: DateTime.parse(row['endsOn'] as String),
                       ),
                     ),
                     child: const Text('Home sponsor stats'),
