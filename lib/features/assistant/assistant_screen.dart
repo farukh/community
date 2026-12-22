@@ -11,6 +11,7 @@ import '../shuttle/shuttle_service_screen.dart';
 import '../water/water_supply_screen.dart';
 import '../water/water_timing_screen.dart';
 import 'assistant_service.dart';
+import 'assistant_language.dart';
 
 /// Feature gate is build-time and explicit; production and legacy builds
 /// cannot expose the experimental assistant until separately approved.
@@ -74,6 +75,7 @@ class _AskNeighborHubScreenState extends State<AskNeighborHubScreen> {
     final q = value.trim();
     if (_busy || q.isEmpty || q.length > 240) return;
     FocusScope.of(context).unfocus();
+    _text.clear();
     setState(() {
       _busy = true;
       _query = q;
@@ -87,28 +89,28 @@ class _AskNeighborHubScreenState extends State<AskNeighborHubScreen> {
     });
   }
 
-  Widget _destination(AssistantAnswer answer) {
+  Widget _destination(AssistantAnswer answer, AssistantLanguage language) {
     final destination = answer.destination;
     if (destination == null) return const SizedBox.shrink();
     final (label, page) = switch (destination) {
       AssistantDestination.waterSupply => (
-        'Open Water Supply',
+        language.pick('Open Water Supply', 'Water Supply kholain', 'واٹر سپلائی کھولیں'),
         WaterSupplyScreen(showBackButton: true, initialBlockId: answer.blockId),
       ),
       AssistantDestination.shuttle => (
-        'Open Shuttle Service',
+        language.pick('Open Shuttle Service', 'Shuttle Service kholain', 'شٹل سروس کھولیں'),
         const ShuttleServiceScreen(showBackButton: true),
       ),
       AssistantDestination.contacts => (
-        'Open Contacts',
+        language.pick('Open Contacts', 'Contacts kholain', 'روابط کھولیں'),
         const ContactsScreen(showBackButton: true),
       ),
       AssistantDestination.waterPlant => (
-        'Open Water Filtration',
+        language.pick('Open Water Filtration', 'Water Filtration kholain', 'واٹر فلٹریشن کھولیں'),
         const WaterTimingScreen(showBackButton: true),
       ),
       AssistantDestination.prayer => (
-        'Open Namaz Timing',
+        language.pick('Open Namaz Timing', 'Namaz Timing kholain', 'نماز ٹائمنگ کھولیں'),
         const PrayerTimesScreen(showBackButton: true),
       ),
     };
@@ -121,15 +123,22 @@ class _AskNeighborHubScreenState extends State<AskNeighborHubScreen> {
     );
   }
 
-  String _savedLabel(DateTime date) {
+  String _savedLabel(DateTime date, AssistantLanguage language) {
     final value = date.toUtc().add(const Duration(hours: 5));
     String two(int n) => n.toString().padLeft(2, '0');
-    return 'Saved data • Last updated ${two(value.day)}/${two(value.month)}/${value.year} ${two(value.hour)}:${two(value.minute)} PKT. Verify if urgent.';
+    final stamp = '${two(value.day)}/${two(value.month)}/${value.year} ${two(value.hour)}:${two(value.minute)} PKT';
+    return language.pick(
+      'Saved data • Last updated $stamp. Verify if urgent.',
+      'Mehfooz maloomat • Aakhri update $stamp. Zaroorat ho to tasdeeq karein.',
+      'محفوظ معلومات • آخری اپ ڈیٹ $stamp۔ ضرورت ہو تو تصدیق کریں۔',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final answer = _answer;
+    final language = AssistantLanguage.detect(_query ?? '');
+    final direction = language.isRtl ? TextDirection.rtl : TextDirection.ltr;
     return Scaffold(
       backgroundColor: AppColors.surfaceLight,
       appBar: AppBar(title: const Text('Ask NeighborHub')),
@@ -194,7 +203,7 @@ class _AskNeighborHubScreenState extends State<AskNeighborHubScreen> {
                       color: const Color(0xFFEDE1FF),
                       child: Padding(
                         padding: const EdgeInsets.all(12),
-                        child: Text(_query!),
+                        child: Text(_query!, textDirection: direction),
                       ),
                     ),
                   ),
@@ -203,44 +212,62 @@ class _AskNeighborHubScreenState extends State<AskNeighborHubScreen> {
                   const SizedBox(height: 16),
                   const LinearProgressIndicator(),
                   const SizedBox(height: 10),
-                  const Text('Checking community information…'),
+                  Text(language.pick('Checking community information…', 'Maloomat check ho rahi hain…', 'معلومات کی جانچ ہو رہی ہے…'), textDirection: direction),
                 ],
                 if (answer != null) ...[
                   const SizedBox(height: 12),
                   Card(
-                    elevation: 0,
+                    key: const ValueKey('assistant-answer-card'),
+                    elevation: 2,
+                    shadowColor: AppColors.purpleShadow,
                     color: AppColors.backgroundWhite,
-                    child: Padding(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: const BorderSide(color: AppColors.primaryPurple, width: 1.5),
+                    ),
+                    child: Directionality(
+                      textDirection: direction,
+                      child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.auto_awesome_outlined,
-                                color: AppColors.primaryPurple,
-                              ),
-                              SizedBox(width: 8),
-                              Text(
-                                'NeighborHub',
-                                style: TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                            ],
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: AppColors.lightPurpleBg,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.auto_awesome, size: 19, color: AppColors.primaryPurple),
+                                const SizedBox(width: 8),
+                                Flexible(child: Text(
+                                  language.pick('NEIGHBORHUB ANSWER', 'NEIGHBORHUB KA JAWAB', 'نیبر ہب کا جواب'),
+                                  style: const TextStyle(color: AppColors.primaryPurple, fontWeight: FontWeight.w800, fontSize: 13),
+                                )),
+                              ],
+                            ),
                           ),
-                          const SizedBox(height: 12),
-                          SelectableText(answer.message),
+                          const SizedBox(height: 14),
+                          SelectableText(
+                            answer.message,
+                            key: const ValueKey('assistant-answer-text'),
+                            textDirection: direction,
+                            style: const TextStyle(color: AppColors.textDark, fontWeight: FontWeight.w600, fontSize: 18, height: 1.55),
+                          ),
                           if (answer.source != null) ...[
                             const SizedBox(height: 8),
                             Text(
-                              'Source: ${answer.source}',
+                              language.pick('Source: ${answer.source}', 'Zariya: ${answer.source}', 'ذریعہ: ${answer.source}'),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
                           if (answer.savedAt != null) ...[
                             const SizedBox(height: 6),
                             Text(
-                              _savedLabel(answer.savedAt!),
+                              _savedLabel(answer.savedAt!, language),
                               style: const TextStyle(
                                 color: Color(0xFF8A4D00),
                                 fontWeight: FontWeight.w600,
@@ -261,18 +288,19 @@ class _AskNeighborHubScreenState extends State<AskNeighborHubScreen> {
                               spacing: 8,
                               runSpacing: 8,
                               children: [
-                                CallContactButton(number: c.phoneNumber),
+                                CallContactButton(number: c.phoneNumber, label: language.pick('Call', 'Call', 'کال')),
                                 CallContactButton(
                                   number: c.secondaryNumber,
-                                  label: c.secondaryNumberLabel ?? 'Alternate',
+                                  label: c.secondaryNumberLabel ?? language.pick('Alternate', 'Doosra number', 'متبادل نمبر'),
                                 ),
-                                WhatsAppButton(number: c.whatsAppNumber),
+                                WhatsAppButton(number: c.whatsAppNumber, label: language.pick('WhatsApp', 'WhatsApp', 'واٹس ایپ')),
                               ],
                             ),
                           ],
-                          _destination(answer),
+                          _destination(answer, language),
                         ],
                       ),
+                    ),
                     ),
                   ),
                 ],
