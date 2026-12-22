@@ -280,10 +280,11 @@ void main() {
     expect(answer.data, contains('ڈیفالٹ بلاک'));
   });
 
-  test('staging-only entry gate', () {
+  test('explicit staging and production entry gate', () {
     expect(
       askNeighborHubEnabled,
-      const String.fromEnvironment('NEIGHBORHUB_ENV') == 'staging',
+      const String.fromEnvironment('NEIGHBORHUB_ENV') == 'staging' ||
+          const String.fromEnvironment('NEIGHBORHUB_ENV') == 'production',
     );
   });
 }
