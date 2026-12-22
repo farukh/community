@@ -13,9 +13,9 @@ import '../water/water_timing_screen.dart';
 import 'assistant_service.dart';
 import 'assistant_language.dart';
 
-/// Feature gate is build-time and explicit; production and legacy builds
-/// cannot expose the experimental assistant until separately approved.
-const askNeighborHubEnabled = ApiConfig.buildEnvironment == 'staging';
+/// Approved beta is available only in explicitly selected deployment builds.
+const askNeighborHubEnabled = ApiConfig.buildEnvironment == 'staging' ||
+    ApiConfig.buildEnvironment == 'production';
 
 class AskNeighborHubEntry extends StatelessWidget {
   const AskNeighborHubEntry({super.key});

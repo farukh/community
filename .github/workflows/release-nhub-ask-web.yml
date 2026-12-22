@@ -1,0 +1,124 @@
+name: Publish Ask NeighborHub to nhub web
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact approved main commit (40 hex characters)
+        type: string
+        required: true
+      publish:
+        description: Deploy tested web files to NHUB; unchecked is preflight only
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: nhub-web-production
+  cancel-in-progress: false
+jobs:
+  web:
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: monsterasp_production
+    timeout-minutes: 30
+    env:
+      APPROVED_SOURCE: ${{ inputs.source_sha }}
+      INPUT_PUBLISH: ${{ inputs.publish }}
+      FLUTTER_REVISION: c197ca5199e9ee5661e865596c9c07294dfab51c
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm exact source and web-only change scope
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$APPROVED_SOURCE"
+          git merge-base --is-ancestor 36098e1fb9672d7609f18e377e70eac51cc0e8e7 "$APPROVED_SOURCE"
+          test -z "$(git diff --name-only 36098e1fb9672d7609f18e377e70eac51cc0e8e7 "$APPROVED_SOURCE" -- communityApi communityApi.Tests)"
+      - name: Install the pinned release Flutter SDK
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/neighborhub-flutter"
+          git init -q "$sdk"
+          git -C "$sdk" fetch --depth=1 https://github.com/flutter/flutter.git tag 3.47.9
+          git -C "$sdk" checkout -b stable refs/tags/3.47.9
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Verify production feature and build isolated web
+        run: |
+          set -euo pipefail
+          flutter pub get
+          flutter test --no-pub
+          flutter test --no-pub --dart-define=NEIGHBORHUB_ENV=production test/assistant_test.dart test/build_environment_test.dart
+          flutter build web --release --no-pub --base-href /web/ --dart-define=NEIGHBORHUB_ENV=production
+          grep -qF 'https://nhub.runasp.net' build/web/main.dart.js
+          grep -qF 'NEIGHBORHUB KA JAWAB' build/web/main.dart.js
+          if grep -Eq 'https://(snhub\.runasp\.net|usama498\.bsite\.net)' build/web/main.dart.js; then
+            echo 'Production bundle contains another backend' >&2
+            exit 1
+          fi
+          (cd build/web && zip -qr "$RUNNER_TEMP/nhub-ask-web.zip" .)
+      - name: Install scoped SFTP client
+        run: python3 -m venv "$RUNNER_TEMP/sftp" && "$RUNNER_TEMP/sftp/bin/pip" install paramiko==4.0.0
+      - name: Verify baseline and deploy web only with rollback
+        env:
+          SFTP_PASSWORD: ${{ secrets.NHUB_SFTP_PASSWORD }}
+        run: |
+          PYTHONPATH=tools/release "$RUNNER_TEMP/sftp/bin/python" -u - <<'PY'
+          import base64, os
+          from pathlib import Path
+          import release_nhub_home_stats as r
+
+          r.LIVE_BASELINE = b"36098e1fb9672d7609f18e377e70eac51cc0e8e7"
+          r.TARGET = os.environ["APPROVED_SOURCE"].encode("ascii")
+          root = Path(os.environ["RUNNER_TEMP"])
+          assets = r.verified_zip((root/"nhub-ask-web.zip").read_bytes())
+          r.require("index.html" in assets and "main.dart.js" in assets, "Missing Flutter assets")
+          for name in assets:
+              r.require(not any(part.lower().startswith("appsettings") or part.lower() in (r.OFFLINE, "web.config") for part in name.split("/")), "Protected hosting filename")
+          js = assets["main.dart.js"]
+          r.require(r.BASE_URL.encode() in js and b"https://snhub.runasp.net" not in js and b"usama498.bsite.net" not in js
+                    and b"Ask NeighborHub" in js and b"NEIGHBORHUB KA JAWAB" in js
+                    and b'<base href="/web/">' in assets["index.html"], "Invalid production bundle")
+          files = {"web/" + name: data for name, data in assets.items()}
+          files[r.MARKER] = r.TARGET
+          r.require(all(name.startswith("web/") for name in files), "Not a web-only overlay")
+          r.require(r.request("/"+r.MARKER) == (200,r.LIVE_BASELINE), "Unknown production revision")
+          r.require(r.request("/api/official-updates")[0] == 404, "Unexpected notices API deployment")
+          for path in ("/api/promotions/active-v11", "/api/water-supply/societies", "/api/water-supply/reminder-settings"):
+              r.require(r.request(path)[0] == 200, "Production API unhealthy")
+          with r.paramiko.SSHClient() as client:
+              client.get_host_keys().add(r.SSH_HOST, "ssh-ed25519", r.paramiko.Ed25519Key(data=base64.b64decode(r.SSH_KEY)))
+              client.set_missing_host_key_policy(r.paramiko.RejectPolicy())
+              client.connect(r.SSH_HOST, port=22, username=r.SSH_USER, password=os.environ["SFTP_PASSWORD"],
+                             allow_agent=False, look_for_keys=False, timeout=20, auth_timeout=20, banner_timeout=20)
+              with client.open_sftp() as sftp:
+                  sftp.get_channel().settimeout(75)
+                  r.require(sftp.normalize(".") == "/", "Unexpected production SFTP root")
+                  try:
+                      sftp.lstat(r.OFFLINE)
+                  except FileNotFoundError:
+                      pass
+                  else:
+                      raise RuntimeError("Production already has an offline marker")
+                  prior = r.snapshot(sftp, files)
+                  r.require(prior[r.MARKER] == r.LIVE_BASELINE and prior["web/main.dart.js"] is not None, "Unexpected production file baseline")
+                  r.require(r.digest(r.request("/web/main.dart.js")[1]) == r.digest(prior["web/main.dart.js"]), "Live JS differs from SFTP baseline")
+                  print("Production web-only preflight passed. No API DLL, settings or database file in overlay.")
+                  if os.environ.get("INPUT_PUBLISH") == "true":
+                      r.deploy(sftp, files, prior, root/"nhub-ask-web-rollback")
+                      print("Verified production Ask NeighborHub web; API DLL and database unchanged.")
+                  else:
+                      print("Read-only preflight; no hosting writes.")
+          PY
+      - name: Retain web rollback
+        if: always() && inputs.publish
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nhub-ask-web-rollback
+          path: ${{ runner.temp }}/nhub-ask-web-rollback/
+          if-no-files-found: ignore
+          retention-days: 3
