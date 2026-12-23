@@ -11,8 +11,10 @@ enum _MonthStatus { notCreated, draft, published }
 
 class AdminWaterSupplyScreen extends StatefulWidget {
   final WaterSupplyRepository? repository;
+  final String? assignedSociety;
+  final bool canManageReminders;
 
-  const AdminWaterSupplyScreen({super.key, this.repository});
+  const AdminWaterSupplyScreen({super.key, this.repository, this.assignedSociety, this.canManageReminders = true});
 
   @override
   State<AdminWaterSupplyScreen> createState() => _AdminWaterSupplyScreenState();
@@ -64,7 +66,7 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
       if (reloadSocieties || _societies.isEmpty) {
         final societies = await _repository.fetchSocieties();
         if (!mounted || requestId != _requestId) return;
-        _societies = societies;
+        _societies = societies.where((s) => widget.assignedSociety == null || s.id == widget.assignedSociety).toList();
         if (!_societies.any((s) => s.id == _societyId) &&
             _societies.isNotEmpty) {
           _societyId = _societies.first.id;
@@ -262,7 +264,7 @@ class _AdminWaterSupplyScreenState extends State<AdminWaterSupplyScreen> {
         children: [
           _buildSocietyBar(),
           _buildMonthBar(),
-          Align(
+          if (widget.canManageReminders) Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               icon: const Icon(Icons.notifications_outlined),

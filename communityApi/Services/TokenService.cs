@@ -34,7 +34,9 @@ public class TokenService(IConfiguration configuration)
 
             new Claim(ClaimTypes.Email, admin.Email),
 
-            new Claim(ClaimTypes.Role, "Admin")
+            new Claim(ClaimTypes.Role, admin.Role),
+            new Claim("nh_scope", admin.Scope),
+            new Claim("nh_version", admin.SessionVersion.ToString())
         };
 
         var signingKey = new SymmetricSecurityKey(

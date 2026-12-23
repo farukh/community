@@ -6,6 +6,7 @@ import '../../core/constants/app_strings.dart';
 import '../../core/responsive/layout_breakpoints.dart';
 import '../assistant/assistant_screen.dart';
 import '../community_services/community_services_scope.dart';
+import '../daily_utilities/daily_utilities.dart';
 import '../community_services/service_contact_card.dart';
 import '../contacts/contacts_screen.dart';
 import '../gym/gym_timing_screen.dart';
@@ -120,7 +121,8 @@ class WebHomePage extends StatelessWidget {
           AppColors.gymPurple,
           () => _open(context, const GymTimingScreen(showBackButton: true)),
         ),
-      _ServiceTile(
+      if (CommunityServicesScope.officialUpdatesVisible(context))
+        _ServiceTile(
         'Official Updates',
         'Community notices',
         Icons.campaign_outlined,
@@ -179,6 +181,7 @@ class WebHomePage extends StatelessWidget {
                         repository: promotionsRepository,
                         isActive: isActive,
                       ),
+                      DailyUtilitiesTicker(isActive: isActive),
                       if (askNeighborHubEnabled) const AskNeighborHubEntry(),
                       _ServiceRows(tiles: services, maxColumns: 3),
                     ],

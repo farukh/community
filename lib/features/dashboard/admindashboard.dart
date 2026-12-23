@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_colors.dart';
+import '../../core/network/api_client.dart';
+import 'screens/admin_operator_screen.dart';
+import 'screens/admin_filtration_screen.dart';
 import '../../core/responsive/layout_breakpoints.dart';
 import '../../core/services/auth_service.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 import '../auth/admin_login.dart';
 import 'screens/admin_contacts_screen.dart';
+import 'screens/admin_daily_utilities_screen.dart';
 import 'screens/admin_community_services_screen.dart';
 import 'screens/admin_gym_screen.dart';
 import 'screens/admin_hospitals_screen.dart';
 import 'screens/admin_notifications_screen.dart';
+import 'screens/admin_official_updates_screen.dart';
 import 'screens/admin_prayer_times_screen.dart';
 import 'screens/admin_promotions_screen.dart';
 import 'screens/admin_shuttle_screen.dart';
@@ -27,6 +32,8 @@ class AdminDashboard extends StatefulWidget {
 class _AdminDashboardState extends State<AdminDashboard> {
   final AuthService _authService = AuthService();
   bool _checkingSession = true;
+  String _role = "";
+  String _scope = "";
 
   @override
   void initState() {
@@ -41,7 +48,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
       _goToLogin('Your session has expired. Please sign in again.');
       return;
     }
-    setState(() => _checkingSession = false);
+    try {
+      final account = await ApiClient().get('/api/admin/operator-accounts/me', auth: true) as Map;
+      if (!mounted) return;
+      setState(() { _role = account['role'] as String; _scope = account['scope'] as String; _checkingSession = false; });
+    } catch (_) {
+      if (mounted) _goToLogin('Unable to verify your account access. Please sign in again.');
+    }
   }
 
   void _goToLogin(String? message) {
@@ -82,7 +95,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
-  List<_DashboardSection> get _sections => [
+  List<_DashboardSection> get _allSections => [
         _DashboardSection(
           title: 'Schedules',
           tiles: [
@@ -98,7 +111,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
               label: 'Water Supply',
               subtitle: 'Monthly block calendar',
               color: const Color(0xFF119C6B),
-              onTap: () => _open(const AdminWaterSupplyScreen()),
+              onTap: () => _open(AdminWaterSupplyScreen(assignedSociety: _role == "WaterOperator" ? _scope : null, canManageReminders: _role == "Admin")),
             ),
             _DashboardTileData(
               icon: Icons.mosque_outlined,
@@ -124,14 +137,35 @@ class _AdminDashboardState extends State<AdminDashboard> {
           ],
         ),
         _DashboardSection(
+          title: 'Operations',
+          tiles: [
+            _DashboardTileData(icon: Icons.science_outlined, label: 'Filtration readings', subtitle: 'Record and publish test results', color: AppColors.primaryPurple, onTap: () => _open(AdminFiltrationScreen(canPublishLab: _role != 'FiltrationOperator'))),
+            _DashboardTileData(icon: Icons.manage_accounts_outlined, label: 'Operator accounts', subtitle: 'Create, reset or revoke access', color: AppColors.primaryPurple, onTap: () => _open(const AdminOperatorScreen())),
+          ],
+        ),
+        _DashboardSection(
           title: 'Directory',
           tiles: [
+            _DashboardTileData(
+              icon: Icons.local_gas_station_outlined,
+              label: 'Daily Utilities',
+              subtitle: 'Fuel rates and pollen',
+              color: const Color(0xFF23634D),
+              onTap: () => _open(const AdminDailyUtilitiesScreen()),
+            ),
             _DashboardTileData(
               icon: Icons.room_service_outlined,
               label: 'Community Services',
               subtitle: 'Shared contacts and section controls',
               color: AppColors.primaryPurple,
               onTap: () => _open(const AdminCommunityServicesScreen()),
+            ),
+            _DashboardTileData(
+              icon: Icons.campaign_outlined,
+              label: 'Official Updates',
+              subtitle: 'Draft, publish or unpublish resident notices',
+              color: AppColors.primaryPurple,
+              onTap: () => _open(const AdminOfficialUpdatesScreen()),
             ),
             _DashboardTileData(
               icon: Icons.contact_phone_outlined,
@@ -164,6 +198,18 @@ class _AdminDashboardState extends State<AdminDashboard> {
           ],
         ),
       ];
+
+  List<_DashboardSection> get _sections {
+    if (_role == 'Admin') return _allSections;
+    final allowed = switch (_role) {
+      'Manager' => {'Water Supply', 'Namaz Timing', 'Water Timing', 'Shuttle', 'Filtration readings'},
+      'WaterOperator' => {'Water Supply'},
+      'NamazOperator' => {'Namaz Timing'},
+      'FiltrationOperator' => {'Filtration readings'},
+      _ => <String>{},
+    };
+    return _allSections.map((s) => _DashboardSection(title: s.title, tiles: s.tiles.where((t) => allowed.contains(t.label)).toList())).where((s) => s.tiles.isNotEmpty).toList();
+  }
 
   @override
   Widget build(BuildContext context) {

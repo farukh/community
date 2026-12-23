@@ -72,6 +72,7 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.Events = new JwtBearerEvents { OnTokenValidated = OperatorAccess.ValidateSessionAsync };
         options.TokenValidationParameters =
             new TokenValidationParameters
             {

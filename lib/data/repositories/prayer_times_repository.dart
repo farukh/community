@@ -1,10 +1,61 @@
 import '../../core/network/api_client.dart';
 import '../models/prayer_time_model.dart';
+import 'public_directory_cache.dart';
 
 class PrayerTimesRepository {
-  PrayerTimesRepository({ApiClient? client}) : _api = client ?? ApiClient();
+  PrayerTimesRepository({ApiClient? client, PublicDirectoryCache? cache})
+      : _api = client ?? ApiClient(),
+        _cache = cache ?? PublicDirectoryCache();
 
   final ApiClient _api;
+  final PublicDirectoryCache _cache;
+  // This API publishes one recurring community mosque timetable, not dates.
+  // Cache raw settings, never a computed Friday/weekday snapshot.
+  static const _cacheKey = 'community-mosque-prayer-times:v1';
+
+  Future<SavedDirectoryList<PrayerTimeSetting>?> readSavedSettings() async {
+    final saved = await _cache.read(_cacheKey, PrayerTimeSetting.fromJson);
+    if (saved == null || !_validSettings(saved.entries)) return null;
+    return saved;
+  }
+
+  Future<SavedDirectoryList<PrayerTimeSetting>?> refreshSettings() async {
+    final settings = await fetchSettings();
+    final syncedAt = DateTime.now();
+    if (settings.isEmpty) {
+      // A successful empty response supersedes any archived timetable.
+      await _cache.save(_cacheKey, syncedAt, const []);
+      return null;
+    }
+    if (!_validSettings(settings)) {
+      throw const ApiException('The prayer timetable is incomplete.');
+    }
+    await _cache.save(_cacheKey, syncedAt, settings.map((s) => {
+      'id': s.id, 'name': s.name, 'time': s.time, 'sortOrder': s.sortOrder,
+    }));
+    return SavedDirectoryList(settings, syncedAt);
+  }
+
+  static bool _validSettings(List<PrayerTimeSetting> settings) {
+    final byName = {for (final s in settings) s.name: s.time};
+    if (settings.length != 6 || byName.length != 6) return false;
+    for (final name in [..._dailyTypes.keys, 'Jummah']) {
+      final time = byName[name];
+      if (time == null ||
+          !RegExp(r'^(?:[01][0-9]|2[0-3]):[0-5][0-9]$').hasMatch(time)) {
+        return false;
+      }
+    }
+    int minutes(String name) => apiTimeToMinutes(byName[name]!);
+    for (final midday in ['Dhuhr', 'Jummah']) {
+      final times = ['Fajr', midday, 'Asr', 'Maghrib', 'Isha']
+          .map(minutes).toList();
+      for (var i = 1; i < times.length; i++) {
+        if (times[i] <= times[i-1]) return false;
+      }
+    }
+    return true;
+  }
 
   static const Map<String, String> _arabicNames = {
     'Fajr': 'الفجر',
@@ -51,7 +102,7 @@ class PrayerTimesRepository {
   }
 
   Future<PrayerDaySnapshot> loadSchedule({DateTime? now}) async {
-    final clock = now ?? DateTime.now();
+    final clock = now ?? PrayerDaySnapshot.pakistanNow();
     return buildSnapshot(await fetchSettings(), clock);
   }
 
@@ -75,7 +126,9 @@ class PrayerTimesRepository {
         type: entry.value,
         name: setting.name,
         arabicName: _arabicNames[setting.name] ?? '',
-        startTime: DateTime(now.year, now.month, now.day, minutes ~/ 60, minutes % 60),
+        startTime: now.isUtc
+            ? DateTime.utc(now.year, now.month, now.day, minutes ~/ 60, minutes % 60)
+            : DateTime(now.year, now.month, now.day, minutes ~/ 60, minutes % 60),
       ));
     }
 
