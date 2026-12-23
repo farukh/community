@@ -107,9 +107,11 @@ public sealed class AdminWaterSupplyController(
         if (string.IsNullOrWhiteSpace(request.SocietyId))
             return BadRequest(new { message = "SocietyId is required." });
 
+        if (!OperatorAccess.CanManage(User, "WaterOperator", request.SocietyId)) return Forbid();
         var changed = await service.UnpublishAsync(
             request.SocietyId, request.Year, request.Month, ct);
 
+        if (changed) { db.OperatorAudits.Add(OperatorAccess.Audit(User,"water.unpublish",$"{request.SocietyId}:{request.Year}-{request.Month}")); await db.SaveChangesAsync(ct); }
         return changed
             ? NoContent()
             : NotFound(new { message = "Schedule not found." });
