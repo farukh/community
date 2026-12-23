@@ -38,6 +38,11 @@ class PrayerTime {
 }
 
 class PrayerDaySnapshot {
+  // UTC-encoded Pakistan wall time for display/comparison independent of the
+  // handset timezone. Not a UTC instant; use only with timetable timestamps.
+  static DateTime pakistanNow([DateTime? instant]) =>
+      (instant ?? DateTime.now()).toUtc().add(const Duration(hours: 5));
+
   final List<PrayerTime> prayers;
   final PrayerTime currentPrayer;
   final PrayerTime nextPrayer;
@@ -82,7 +87,7 @@ class PrayerDaySnapshot {
     }
 
     if (current.type == PrayerType.isha) {
-      final tomorrowFajr = DateTime(
+      final tomorrowFajr = (fajr.startTime.isUtc ? DateTime.utc : DateTime.new)(
         fajr.startTime.year,
         fajr.startTime.month,
         fajr.startTime.day + 1,
@@ -124,7 +129,7 @@ class PrayerDaySnapshot {
     final DateTime end;
     if (prayer.type == PrayerType.isha) {
       final fajr = prayers.firstWhere((item) => item.type == PrayerType.fajr);
-      end = DateTime(
+      end = (fajr.startTime.isUtc ? DateTime.utc : DateTime.new)(
         fajr.startTime.year,
         fajr.startTime.month,
         fajr.startTime.day + 1,
@@ -182,4 +187,10 @@ class PrayerTimeSetting {
         time: time ?? this.time,
         sortOrder: sortOrder,
       );
+}
+
+String formatPrayerSync(DateTime instant) {
+  final t = PrayerDaySnapshot.pakistanNow(instant);
+  String two(int x) => x.toString().padLeft(2, '0');
+  return '${two(t.day)}/${two(t.month)}/${t.year} ${two(t.hour)}:${two(t.minute)}';
 }
