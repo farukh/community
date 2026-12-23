@@ -6,6 +6,7 @@ import '../../core/services/auth_service.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 import '../auth/admin_login.dart';
 import 'screens/admin_contacts_screen.dart';
+import 'screens/admin_daily_utilities_screen.dart';
 import 'screens/admin_community_services_screen.dart';
 import 'screens/admin_gym_screen.dart';
 import 'screens/admin_hospitals_screen.dart';
@@ -126,6 +127,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
         _DashboardSection(
           title: 'Directory',
           tiles: [
+            _DashboardTileData(
+              icon: Icons.local_gas_station_outlined,
+              label: 'Daily Utilities',
+              subtitle: 'Fuel rates and pollen',
+              color: const Color(0xFF23634D),
+              onTap: () => _open(const AdminDailyUtilitiesScreen()),
+            ),
             _DashboardTileData(
               icon: Icons.room_service_outlined,
               label: 'Community Services',

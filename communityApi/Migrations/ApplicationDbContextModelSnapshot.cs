@@ -230,6 +230,21 @@ namespace communityApi.Migrations
                     b.ToTable("ContactCategories", (string)null);
                 });
 
+            modelBuilder.Entity("Community.Api.Models.DailyUtilityReading", b =>
+                {
+                    b.Property<string>("Key").HasMaxLength(32).HasColumnType("nvarchar(32)");
+                    b.Property<DateOnly>("EffectiveOn").HasColumnType("date");
+                    b.Property<DateOnly>("ValidThrough").HasColumnType("date");
+                    b.Property<string>("SourceName").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
+                    b.Property<string>("SourceUrl").IsRequired().HasMaxLength(1000).HasColumnType("nvarchar(1000)");
+                    b.Property<string>("Station").HasMaxLength(120).HasColumnType("nvarchar(120)");
+                    b.Property<decimal>("Value").HasColumnType("decimal(12,2)");
+                    b.Property<DateTime>("VerifiedAtUtc").HasColumnType("datetime2");
+                    b.Property<bool>("Visible").HasColumnType("bit");
+                    b.HasKey("Key");
+                    b.ToTable("DailyUtilityReadings");
+                });
+
             modelBuilder.Entity("Community.Api.Models.GymSession", b =>
                 {
                     b.Property<int>("Id")

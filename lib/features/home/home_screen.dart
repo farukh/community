@@ -5,6 +5,7 @@ import '../../data/repositories/promotions_repository.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 import '../assistant/assistant_screen.dart';
 import '../community_services/community_services_scope.dart';
+import '../daily_utilities/daily_utilities.dart';
 import '../community_services/service_contact_card.dart';
 import '../contacts/contacts_screen.dart';
 import '../gym/gym_timing_screen.dart';
@@ -84,6 +85,7 @@ class HomeScreen extends StatelessWidget {
                     _open(context, const ContactsScreen(showBackButton: true)),
               ),
               HomeSponsor(repository: promotionsRepository, isActive: isActive),
+              DailyUtilitiesTicker(isActive: isActive),
               if (askNeighborHubEnabled) const AskNeighborHubEntry(),
               const SizedBox(height: 12),
               Text(

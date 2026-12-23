@@ -61,6 +61,8 @@ public class ApplicationDbContext : DbContext
 
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
 
+    public DbSet<DailyUtilityReading> DailyUtilityReadings => Set<DailyUtilityReading>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
