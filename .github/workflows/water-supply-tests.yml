@@ -86,6 +86,8 @@ jobs:
         run: |
           flutter --version
           flutter test
+          flutter test --dart-define=NEIGHBORHUB_ENV=staging test/shuttle_tracking_demo_test.dart
+          flutter test --dart-define=NEIGHBORHUB_ENV=production test/shuttle_tracking_demo_test.dart
       - name: Package snhub web
         run: |
           flutter build web --release --base-href /web/ --dart-define=NEIGHBORHUB_ENV=staging

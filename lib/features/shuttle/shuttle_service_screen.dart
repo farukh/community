@@ -1,3 +1,4 @@
+import 'shuttle_tracking_demo.dart';
 import '../community_services/community_services_scope.dart';
 import '../community_services/service_contact_card.dart';
 import '../community_services/contact_actions.dart';
@@ -163,6 +164,10 @@ class _ShuttleServiceScreenState extends State<ShuttleServiceScreen> {
                 const SizedBox(height: 20),
               ],
               _buildHeading(),
+              if (shuttleTrackingDemoEnabled) ...[
+                const SizedBox(height: 12),
+                const ShuttleTrackingDemo(),
+              ],
               const SizedBox(height: 24),
               ..._buildContent(),
               const SizedBox(height: 12),
