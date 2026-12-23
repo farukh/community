@@ -1,0 +1,64 @@
+name: Verify snhub FTPS target
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neighborhub-snhub-webdeploy
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main' && github.repository_id == '1375466867'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Match encrypted FTPS directory to the live staging website
+        env:
+          FTP_HOST: ${{ secrets.SNHUB_FTPS_HOST }}
+          FTP_PORT: ${{ secrets.SNHUB_FTPS_PORT }}
+          FTP_USER: ${{ secrets.SNHUB_FTPS_USER }}
+          FTP_PASSWORD: ${{ secrets.SNHUB_FTPS_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import ftplib
+          import hashlib
+          import os
+          import re
+          import ssl
+          import urllib.request
+
+          env = os.environ
+          host = env.get("FTP_HOST", "")
+          port = env.get("FTP_PORT", "")
+          user = env.get("FTP_USER", "")
+          password = env.get("FTP_PASSWORD", "")
+          if not re.fullmatch(r"[a-z0-9.-]+", host, re.I) or not port.isascii() or not port.isdecimal() or not user or not password:
+              raise SystemExit("Missing or invalid staging-only FTPS configuration.")
+          if "site115877" in (host + user).lower() or "db86319" in (host + user).lower():
+              raise SystemExit("Production target rejected.")
+
+          with ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=20) as ftp:
+              ftp.connect(host, int(port))
+              ftp.auth()
+              ftp.login(user, password)
+              ftp.prot_p()
+              ftp.cwd("/wwwroot")
+              ftp.voidcmd("TYPE I")
+              if not ftp.size("communityApi.dll"):
+                  raise SystemExit("Expected API assembly is absent from the hosting root.")
+              remote = hashlib.sha256()
+              ftp.retrbinary("RETR wwwroot/web/main.dart.js", remote.update)
+
+          request = urllib.request.Request("https://snhub.runasp.net/web/main.dart.js",
+              headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache"})
+          with urllib.request.urlopen(request, timeout=25) as response:
+              if response.status != 200 or response.url != request.full_url:
+                  raise SystemExit("Unexpected live staging status or redirect.")
+              live = hashlib.file_digest(response, "sha256")
+          if live.digest() != remote.digest():
+              raise SystemExit("The encrypted FTPS folder does not match the publicly served staging web bundle.")
+          print("Verified FTPS with trusted TLS, an API assembly in the document root, and matching live staging web bytes. No files were written.")
+          PY
