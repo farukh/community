@@ -13,7 +13,7 @@ import '../gym/gym_timing_screen.dart';
 import '../help/help_screen.dart';
 import '../namaztiming/prayer_times_screen.dart';
 import '../privacy/privacy_policy_screen.dart';
-import '../updates/notification_inbox_screen.dart';
+import '../updates/official_updates_screen.dart';
 
 class MoreSectionItem {
   final String title;
@@ -64,10 +64,11 @@ class MoreScreen extends StatelessWidget {
         icon: Icons.info_outline,
         destination: CommunitySectionScreen(sectionKey: section.key),
       ),
-    MoreSectionItem(
+    if (CommunityServicesScope.officialUpdatesVisible(context))
+      MoreSectionItem(
       title: 'Official Updates',
       icon: Icons.campaign_outlined,
-      destination: NotificationInboxScreen(showBackButton: true),
+      destination: OfficialUpdatesScreen(showBackButton: true),
     ),
     MoreSectionItem(
       title: 'Help & Support',

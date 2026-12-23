@@ -120,7 +120,8 @@ class WebHomePage extends StatelessWidget {
           AppColors.gymPurple,
           () => _open(context, const GymTimingScreen(showBackButton: true)),
         ),
-      _ServiceTile(
+      if (CommunityServicesScope.officialUpdatesVisible(context))
+        _ServiceTile(
         'Official Updates',
         'Community notices',
         Icons.campaign_outlined,

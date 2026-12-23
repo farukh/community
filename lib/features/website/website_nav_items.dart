@@ -82,7 +82,8 @@ List<WebsiteMoreLink> websiteMoreLinks(BuildContext context) => [
       icon: Icons.info_outline,
       builder: (_) => CommunitySectionScreen(sectionKey: section.key),
     ),
-  WebsiteMoreLink(
+  if (CommunityServicesScope.officialUpdatesVisible(context))
+    WebsiteMoreLink(
     label: 'Official Updates',
     icon: Icons.campaign_outlined,
     builder: (_) => const OfficialUpdatesScreen(showBackButton: true),
