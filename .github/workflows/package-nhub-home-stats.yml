@@ -1,0 +1,50 @@
+name: Package NHUB Home stats without deploying
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/package-nhub-home-stats.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository_id == '1375466867' && github.event.pull_request.head.repo.id == 1375466867 && github.head_ref == 'release/nhub-home-stats-package'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: 36098e1fb9672d7609f18e377e70eac51cc0e8e7
+      - name: Test and build guarded NHUB API
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '36098e1fb9672d7609f18e377e70eac51cc0e8e7'
+          test ! -e communityApi/Controllers/OfficialUpdatesController.cs
+          test ! -e communityApi/Migrations/20261219040000_OfficialUpdates.cs
+          dotnet test communityApi.Tests/communityApi.Tests.csproj -c Release
+          dotnet publish communityApi/communityApi.csproj -c Release -p:DefineConstants=NEIGHBORHUB_PRODUCTION -o "$RUNNER_TEMP/api"
+          strings -el "$RUNNER_TEMP/api/communityApi.dll" | grep -Fx db86319 > /dev/null
+          mkdir -p "$RUNNER_TEMP/nhub"
+          cp "$RUNNER_TEMP/api/communityApi.dll" "$RUNNER_TEMP/nhub/"
+      - name: Test Flutter and package NHUB web
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/flutter"
+          git init -q "$sdk"
+          git -C "$sdk" fetch --depth=1 https://github.com/flutter/flutter.git tag 3.47.9
+          git -C "$sdk" checkout -b stable refs/tags/3.47.9
+          test "$(git -C "$sdk" rev-parse HEAD)" = c197ca5199e9ee5661e865596c9c07294dfab51c
+          "$sdk/bin/flutter" test
+          "$sdk/bin/flutter" build web --release --base-href /web/ --dart-define=API_BASE_URL=https://nhub.runasp.net --dart-define=NEIGHBORHUB_ENV=production
+          grep -qF 'https://nhub.runasp.net' build/web/main.dart.js
+          if grep -Eq 'https://(snhub\.runasp\.net|usama498\.bsite\.net)' build/web/main.dart.js; then exit 1; fi
+          mv build/web "$RUNNER_TEMP/nhub/web"
+          printf '%s' '36098e1fb9672d7609f18e377e70eac51cc0e8e7' > "$RUNNER_TEMP/nhub/web/deployment-revision.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tested-nhub-home-stats-overlay
+          path: ${{ runner.temp }}/nhub/
+          if-no-files-found: error
+          retention-days: 7
