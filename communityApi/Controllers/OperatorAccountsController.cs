@@ -51,7 +51,8 @@ public sealed class OperatorAccountsController(ApplicationDbContext db, IPasswor
         account.SessionVersion++;
         if (!string.IsNullOrEmpty(input.Password)) account.PasswordHash = hasher.HashPassword(account, input.Password);
         db.OperatorAudits.Add(OperatorAccess.Audit(User, "operator.update", id.ToString()));
-        await db.SaveChangesAsync(ct); return NoContent();
+        try { await db.SaveChangesAsync(ct); } catch (DbUpdateConcurrencyException) { return Conflict(new { message = "Account changed. Refresh and retry." }); }
+        return NoContent();
     }
 }
 public sealed record CreateOperator([Required, EmailAddress, MaxLength(256)] string Email,

@@ -121,7 +121,7 @@ public class ApplicationDbContext : DbContext
 
             entity.Property(a => a.Role).HasMaxLength(32).HasDefaultValue("Admin");
             entity.Property(a => a.Scope).HasMaxLength(32).HasDefaultValue("");
-            entity.Property(a => a.SessionVersion).HasDefaultValue(0);
+            entity.Property(a => a.SessionVersion).HasDefaultValue(0).IsConcurrencyToken();
             entity.Property(a => a.PasswordHash)
                 .IsRequired();
         });

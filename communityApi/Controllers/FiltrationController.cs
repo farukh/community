@@ -13,10 +13,15 @@ namespace Community.Api.Controllers;
 public sealed class FiltrationController(ApplicationDbContext db) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> History(CancellationToken ct) =>
-        Ok(await db.FiltrationReadings.AsNoTracking().Where(x => x.Site == "lilly-a")
-            .OrderByDescending(x => x.SampleTimeUtc).Take(100).Select(x => new {
-                x.Id,x.Site,x.Kind,x.SampleTimeUtc,x.TdsPpm,x.Source,x.Notes,x.RecordedAtUtc }).ToListAsync(ct));
+    public async Task<IActionResult> History(CancellationToken ct)
+    {
+        // Keep the latest entry of both types even when many newer handheld tests exist.
+        var rows = db.FiltrationReadings.AsNoTracking().Where(x => x.Site == "lilly-a");
+        var handheld = await rows.Where(x => x.Kind == "handheld").OrderByDescending(x => x.SampleTimeUtc).Take(50).ToListAsync(ct);
+        var lab = await rows.Where(x => x.Kind == "lab").OrderByDescending(x => x.SampleTimeUtc).Take(50).ToListAsync(ct);
+        return Ok(handheld.Concat(lab).OrderByDescending(x => x.SampleTimeUtc).Select(x => new {
+            x.Id,x.Site,x.Kind,x.SampleTimeUtc,x.TdsPpm,x.Source,x.Notes,x.RecordedAtUtc }));
+    }
 
     [HttpPost, Authorize(Roles = "Admin,Manager,FiltrationOperator")]
     public async Task<IActionResult> Record(ReadingInput input, CancellationToken ct)

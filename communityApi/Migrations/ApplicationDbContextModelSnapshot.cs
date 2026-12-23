@@ -60,7 +60,7 @@ namespace communityApi.Migrations
 
                     b.Property<string>("Role").IsRequired().ValueGeneratedOnAdd().HasMaxLength(32).HasColumnType("nvarchar(32)").HasDefaultValue("Admin");
                     b.Property<string>("Scope").IsRequired().ValueGeneratedOnAdd().HasMaxLength(32).HasColumnType("nvarchar(32)").HasDefaultValue("");
-                    b.Property<int>("SessionVersion").ValueGeneratedOnAdd().HasColumnType("int").HasDefaultValue(0);
+                    b.Property<int>("SessionVersion").IsConcurrencyToken().ValueGeneratedOnAdd().HasColumnType("int").HasDefaultValue(0);
 
                     b.HasKey("Id");
 
