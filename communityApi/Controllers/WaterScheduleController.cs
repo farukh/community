@@ -29,7 +29,7 @@ public class WaterScheduleController(
 
     // Admin only: update one day's timing and status.
     [HttpPut("{id:int}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<WaterSchedule>> UpdateSchedule(
         int id,
         [FromBody] UpdateWaterScheduleRequest request,

@@ -9,20 +9,22 @@ class PrayerDetailsScreen extends StatelessWidget {
   final PrayerTime prayer;
   final PrayerDaySnapshot snapshot;
   final bool use24Hour;
+  final DateTime? savedAt;
 
   const PrayerDetailsScreen({
     super.key,
     required this.prayer,
     required this.snapshot,
     required this.use24Hour,
+    this.savedAt,
   });
 
   @override
   Widget build(BuildContext context) {
     final status = snapshot.rowStatus(prayer);
     final remaining = prayer.type == snapshot.nextPrayer.type
-        ? snapshot.nextPrayerTime.difference(DateTime.now())
-        : prayer.startTime.difference(DateTime.now());
+        ? snapshot.nextPrayerTime.difference(PrayerDaySnapshot.pakistanNow())
+        : prayer.startTime.difference(PrayerDaySnapshot.pakistanNow());
 
     return Scaffold(
       backgroundColor: AppColors.prayerBackground,
@@ -63,6 +65,10 @@ class PrayerDetailsScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: AppSpacing.xl),
+              if (savedAt != null)
+                Text('Saved timetable • May have changed. Last synced: ${formatPrayerSync(savedAt!)} PKT'),
+              Text('Timetable date: ${snapshot.now.day}/${snapshot.now.month}/${snapshot.now.year} (PKT)'),
+
               _DetailLine(
                 label: 'Start time',
                 value: TimeFormatter.formatTime(

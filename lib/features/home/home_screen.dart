@@ -5,13 +5,14 @@ import '../../data/repositories/promotions_repository.dart';
 import '../../shared/widgets/header_top_app_bar.dart';
 import '../assistant/assistant_screen.dart';
 import '../community_services/community_services_scope.dart';
+import '../daily_utilities/daily_utilities.dart';
 import '../community_services/service_contact_card.dart';
 import '../contacts/contacts_screen.dart';
 import '../gym/gym_timing_screen.dart';
 import '../namaztiming/prayer_times_screen.dart';
 import '../promotions/home_sponsor.dart';
 import '../shuttle/shuttle_service_screen.dart';
-import '../updates/notification_inbox_screen.dart';
+import '../updates/official_updates_screen.dart';
 import '../water/water_supply_screen.dart';
 import '../water/water_timing_screen.dart';
 
@@ -84,6 +85,7 @@ class HomeScreen extends StatelessWidget {
                     _open(context, const ContactsScreen(showBackButton: true)),
               ),
               HomeSponsor(repository: promotionsRepository, isActive: isActive),
+              DailyUtilitiesTicker(isActive: isActive),
               if (askNeighborHubEnabled) const AskNeighborHubEntry(),
               const SizedBox(height: 12),
               Text(
@@ -139,14 +141,15 @@ class HomeScreen extends StatelessWidget {
                     const GymTimingScreen(showBackButton: true),
                   ),
                 ),
-              _ServiceRow(
+              if (CommunityServicesScope.officialUpdatesVisible(context))
+                _ServiceRow(
                 title: 'Official Updates',
                 summary: 'Notices from the community office',
                 icon: Icons.campaign_outlined,
                 accent: const Color(0xFF74530B),
                 onTap: () => _open(
                   context,
-                  const NotificationInboxScreen(showBackButton: true),
+                  const OfficialUpdatesScreen(showBackButton: true),
                 ),
               ),
               for (final section in CommunityServicesScope.custom(context))
