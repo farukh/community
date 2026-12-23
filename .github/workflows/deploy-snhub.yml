@@ -1,0 +1,163 @@
+name: Guarded reusable snhub release
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact reviewed main SHA (40 hex characters)
+        required: true
+        type: string
+      baseline_sha:
+        description: Current snhub deployment-revision.txt (40 hex characters)
+        required: true
+        type: string
+      applied_migration_ids:
+        description: Verified db86872 migration IDs from ordered SQL history, comma-separated
+        required: true
+        type: string
+      reviewed_pending_migration_ids:
+        description: Reviewed target migration IDs not already applied, comma-separated (empty if none)
+        required: false
+        type: string
+      backup_reference:
+        description: Fresh completed db86872 backup filename (required for publishing)
+        required: false
+        type: string
+      backup_confirmed:
+        description: I verified backup is fresh, completed, private and restorable
+        default: false
+        type: boolean
+      additive_compatible:
+        description: I reviewed pending migrations as additive and compatible with old API rollback
+        default: false
+        type: boolean
+      publish_to_snhub:
+        description: Publish only to snhub; unchecked performs read-only preflight
+        default: false
+        type: boolean
+permissions: {}
+concurrency:
+  group: snhub-recovery
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      package_sha: ${{ steps.package.outputs.package_sha }}
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      FLUTTER_REVISION: c197ca5199e9ee5661e865596c9c07294dfab51c
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify exact reviewed source and required staging features
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          test "$SOURCE_SHA" = "$(git rev-parse HEAD)"
+          grep -Rqs 'api/official-updates' communityApi/Controllers
+          grep -Rqs 'api/staging/deployment-health' communityApi/Controllers
+          grep -q db86872 communityApi/Program.cs
+          grep -q 'NEIGHBORHUB_STAGING' communityApi/communityApi.csproj
+      - name: Run API tests and package guarded DLL with dependency manifest
+        run: |
+          set -euo pipefail
+          dotnet --list-sdks | grep '^10\.'
+          dotnet test communityApi.Tests/communityApi.Tests.csproj -c Release
+          dotnet publish communityApi/communityApi.csproj -c Release -p:NeighborHubStaging=true -o "$RUNNER_TEMP/api"
+          cd "$RUNNER_TEMP/api"
+          zip "$RUNNER_TEMP/api.zip" communityApi.dll communityApi.deps.json
+      - name: Install pinned Flutter SDK
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/neighborhub-flutter"
+          git init -q "$sdk"
+          git -C "$sdk" fetch --depth=1 https://github.com/flutter/flutter.git tag 3.47.9
+          git -C "$sdk" checkout -b stable refs/tags/3.47.9
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+      - name: Run widget tests and package staging web
+        run: |
+          set -euo pipefail
+          flutter --version
+          flutter test
+          flutter build web --release --base-href /web/ --dart-define=NEIGHBORHUB_ENV=staging
+          grep -qF 'https://snhub.runasp.net' build/web/main.dart.js
+          if grep -Eq 'https://(nhub\.runasp\.net|usama498\.bsite\.net)' build/web/main.dart.js; then
+            exit 1
+          fi
+          cd build/web
+          zip -qr "$RUNNER_TEMP/web.zip" .
+      - name: Package and fingerprint same-run artifacts
+        id: package
+        run: python3 tools/release/package_snhub.py "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: staging-package-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staging-package.zip
+          if-no-files-found: error
+          retention-days: 3
+  stage:
+    needs: build
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: monsterasp_staging
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      LIVE_BASELINE: ${{ inputs.baseline_sha }}
+      INPUT_APPLIED: ${{ inputs.applied_migration_ids }}
+      INPUT_REVIEWED: ${{ inputs.reviewed_pending_migration_ids }}
+      INPUT_BACKUP: ${{ inputs.backup_reference }}
+      INPUT_BACKUP_CONFIRMED: ${{ inputs.backup_confirmed }}
+      INPUT_ADDITIVE: ${{ inputs.additive_compatible }}
+      INPUT_PUBLISH: ${{ inputs.publish_to_snhub }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify exact source and retrieve same-run package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_SHA: ${{ needs.build.outputs.package_sha }}
+        run: |
+          set -euo pipefail
+          test "$SOURCE_SHA" = "$(git rev-parse HEAD)"
+          test "$SOURCE_SHA" = "$GITHUB_SHA"
+          [[ "$PACKAGE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          repo="repos/$GITHUB_REPOSITORY/actions"
+          artifact_id="$(gh api "$repo/runs/$GITHUB_RUN_ID/artifacts" | jq -er --arg name "staging-package-$GITHUB_RUN_ATTEMPT" '
+              [.artifacts[] | select(.name == $name and .expired == false)]
+              | if length == 1 then .[0].id else error("Expected unique same-attempt artifact") end')"
+          gh api "$repo/artifacts/$artifact_id/zip" > "$RUNNER_TEMP/download.zip"
+          test "$(unzip -Z -1 "$RUNNER_TEMP/download.zip")" = "staging-package.zip"
+          unzip -p "$RUNNER_TEMP/download.zip" staging-package.zip > "$RUNNER_TEMP/staging-package.zip"
+          printf '%s  %s\n' "$PACKAGE_SHA" "$RUNNER_TEMP/staging-package.zip" | sha256sum --check
+      - name: Test overlay guard and prepare pinned SFTP client
+        run: |
+          (cd tools/release && python3 -m unittest test_release_snhub_reporting test_release_snhub)
+          python3 -m venv "$RUNNER_TEMP/sftp"
+          "$RUNNER_TEMP/sftp/bin/pip" install 'paramiko==4.0.0'
+      - name: Read-only preflight or guarded staging release
+        env:
+          SFTP_PASSWORD: ${{ secrets.SNHUB_SFTP_PASSWORD }}
+        run: |
+          "$RUNNER_TEMP/sftp/bin/python" -u tools/release/release_snhub.py \
+            "$RUNNER_TEMP/staging-package.zip" "$RUNNER_TEMP/staging-rollback"
+      - name: Retain staging file rollback snapshot
+        if: always() && inputs.publish_to_snhub
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: staging-file-rollback-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staging-rollback/
+          if-no-files-found: ignore
+          retention-days: 3
