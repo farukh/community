@@ -305,10 +305,10 @@ class _PrayerCountdownTextState extends State<PrayerCountdownText> {
   @override
   void initState() {
     super.initState();
-    _remaining = widget.target.difference(DateTime.now());
+    _remaining = widget.target.difference(PrayerDaySnapshot.pakistanNow());
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      setState(() => _remaining = widget.target.difference(DateTime.now()));
+      setState(() => _remaining = widget.target.difference(PrayerDaySnapshot.pakistanNow()));
     });
   }
 
@@ -316,7 +316,7 @@ class _PrayerCountdownTextState extends State<PrayerCountdownText> {
   void didUpdateWidget(covariant PrayerCountdownText oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.target != widget.target) {
-      _remaining = widget.target.difference(DateTime.now());
+      _remaining = widget.target.difference(PrayerDaySnapshot.pakistanNow());
     }
   }
 
