@@ -8,7 +8,7 @@ namespace Community.Api.Controllers.Admin;
 
 [ApiController]
 [Route("api/admin/prayer-times")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = "Admin,Manager,NamazOperator")]
 public sealed class AdminPrayerTimesController(ApplicationDbContext context) : ControllerBase
 {
     [HttpPut]
@@ -16,6 +16,7 @@ public sealed class AdminPrayerTimesController(ApplicationDbContext context) : C
         [FromBody] UpdatePrayerTimesRequest request,
         CancellationToken ct)
     {
+        if (!Community.Api.Services.OperatorAccess.CanManage(User, "NamazOperator", "lilly-masjid")) return Forbid();
         var prayers = await context.PrayerTimes.ToListAsync(ct);
         var byId = prayers.ToDictionary(x => x.Id);
 
@@ -26,6 +27,7 @@ public sealed class AdminPrayerTimesController(ApplicationDbContext context) : C
         foreach (var input in request.Prayers)
             byId[input.Id].Time = input.Time;
 
+        context.OperatorAudits.Add(Community.Api.Services.OperatorAccess.Audit(User, "prayer.update", "lilly-masjid"));
         await context.SaveChangesAsync(ct);
 
         return Ok(prayers
@@ -34,3 +36,4 @@ public sealed class AdminPrayerTimesController(ApplicationDbContext context) : C
             .ToList());
     }
 }
+

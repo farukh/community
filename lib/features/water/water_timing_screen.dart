@@ -1,3 +1,4 @@
+import 'filtration_readings_card.dart';
 import '../community_services/community_services_scope.dart';
 import '../community_services/service_contact_card.dart';
 import '../community_services/contact_actions.dart';
@@ -372,6 +373,8 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
                                   ),
                                   const SizedBox(height: 20),
                                   _supportSection(),
+                                  const SizedBox(height: 16),
+                                  const FiltrationReadingsCard(),
                                 ],
                               ),
                             ),
@@ -398,6 +401,8 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
                         _scheduleSection(),
                         const SizedBox(height: 20),
                         _supportSection(),
+                                  const SizedBox(height: 16),
+                                  const FiltrationReadingsCard(),
                         const SizedBox(height: 30),
                       ],
                     ),
@@ -556,3 +561,4 @@ class _AdaptiveHoursText extends StatelessWidget {
     );
   }
 }
+

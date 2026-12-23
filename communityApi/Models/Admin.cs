@@ -10,6 +10,10 @@ public class Admin
     // Store a password hash, NEVER the original password.
     public required string PasswordHash { get; set; }
 
+    public string Role { get; set; } = "Admin";
+    public string Scope { get; set; } = "";
+    public int SessionVersion { get; set; }
+
     public bool IsActive { get; set; } = true;
 
     public DateTime CreatedAtUtc { get; set; } =
@@ -18,3 +22,4 @@ public class Admin
     public static string NormalizeEmail(string email) =>
         email.Trim().ToLowerInvariant();
 }
+

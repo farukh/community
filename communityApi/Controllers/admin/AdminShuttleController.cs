@@ -9,7 +9,7 @@ namespace Community.Api.Controllers.Admin;
 
 [ApiController]
 [Route("api/admin/shuttle")]
-[Authorize(Roles = "Admin")]
+[Authorize(Roles = "Admin,Manager")]
 public sealed class AdminShuttleController(ApplicationDbContext context) : ControllerBase
 {
     [HttpPut("{routeId}")]
@@ -44,3 +44,4 @@ public sealed class AdminShuttleController(ApplicationDbContext context) : Contr
         return Ok(ShuttleRouteDto.From(route));
     }
 }
+

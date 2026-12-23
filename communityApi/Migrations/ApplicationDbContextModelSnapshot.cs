@@ -58,12 +58,44 @@ namespace communityApi.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("Role").IsRequired().ValueGeneratedOnAdd().HasMaxLength(32).HasColumnType("nvarchar(32)").HasDefaultValue("Admin");
+                    b.Property<string>("Scope").IsRequired().ValueGeneratedOnAdd().HasMaxLength(32).HasColumnType("nvarchar(32)").HasDefaultValue("");
+                    b.Property<int>("SessionVersion").ValueGeneratedOnAdd().HasColumnType("int").HasDefaultValue(0);
+
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
                         .IsUnique();
 
                     b.ToTable("Admins");
+                });
+
+            modelBuilder.Entity("Community.Api.Models.OperatorAudit", b =>
+                {
+                    b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+                    b.Property<int>("ActorId").HasColumnType("int");
+                    b.Property<string>("Action").IsRequired().HasMaxLength(80).HasColumnType("nvarchar(80)");
+                    b.Property<string>("Target").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<DateTime>("CreatedAtUtc").HasColumnType("datetime2");
+                    b.HasKey("Id");
+                    b.ToTable("OperatorAudits");
+                });
+            modelBuilder.Entity("Community.Api.Models.FiltrationReading", b =>
+                {
+                    b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+                    b.Property<string>("Site").IsRequired().HasMaxLength(32).HasColumnType("nvarchar(32)");
+                    b.Property<string>("Kind").IsRequired().HasMaxLength(16).HasColumnType("nvarchar(16)");
+                    b.Property<DateTime>("SampleTimeUtc").HasColumnType("datetime2");
+                    b.Property<decimal?>("TdsPpm").HasPrecision(10,2).HasColumnType("decimal(10,2)");
+                    b.Property<string>("Source").IsRequired().HasMaxLength(150).HasColumnType("nvarchar(150)");
+                    b.Property<string>("Notes").IsRequired().HasMaxLength(500).HasColumnType("nvarchar(500)");
+                    b.Property<int>("RecordedBy").HasColumnType("int");
+                    b.Property<DateTime>("RecordedAtUtc").HasColumnType("datetime2");
+                    b.HasKey("Id");
+                    b.HasIndex("Site","SampleTimeUtc");
+                    b.ToTable("FiltrationReadings");
                 });
 
             modelBuilder.Entity("Community.Api.Models.CommunityServiceContact", b =>
@@ -1251,3 +1283,4 @@ namespace communityApi.Migrations
         }
     }
 }
+

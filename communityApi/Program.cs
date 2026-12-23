@@ -72,6 +72,7 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.Events = new JwtBearerEvents { OnTokenValidated = OperatorAccess.ValidateSessionAsync };
         options.TokenValidationParameters =
             new TokenValidationParameters
             {
@@ -392,3 +393,4 @@ static bool IsDuplicateAdminEmail(DbUpdateException exception) =>
     sqlException.Number is 2601 or 2627;
 
 app.Run();
+

@@ -14,6 +14,8 @@ public class ApplicationDbContext : DbContext
     }
 
     public DbSet<Admin> Admins => Set<Admin>();
+    public DbSet<OperatorAudit> OperatorAudits => Set<OperatorAudit>();
+    public DbSet<FiltrationReading> FiltrationReadings => Set<FiltrationReading>();
 
     public DbSet<WaterSchedule> WaterSchedules => Set<WaterSchedule>();
 
@@ -117,8 +119,24 @@ public class ApplicationDbContext : DbContext
             entity.HasIndex(a => a.Email)
                 .IsUnique();
 
+            entity.Property(a => a.Role).HasMaxLength(32).HasDefaultValue("Admin");
+            entity.Property(a => a.Scope).HasMaxLength(32).HasDefaultValue("");
+            entity.Property(a => a.SessionVersion).HasDefaultValue(0);
             entity.Property(a => a.PasswordHash)
                 .IsRequired();
+        });
+
+        modelBuilder.Entity<OperatorAudit>(entity => {
+            entity.Property(x => x.Action).HasMaxLength(80);
+            entity.Property(x => x.Target).HasMaxLength(100);
+        });
+        modelBuilder.Entity<FiltrationReading>(entity => {
+            entity.Property(x => x.Site).HasMaxLength(32);
+            entity.Property(x => x.Kind).HasMaxLength(16);
+            entity.Property(x => x.Source).HasMaxLength(150);
+            entity.Property(x => x.Notes).HasMaxLength(500);
+            entity.Property(x => x.TdsPpm).HasPrecision(10, 2);
+            entity.HasIndex(x => new { x.Site, x.SampleTimeUtc });
         });
 
         modelBuilder.Entity<WaterSchedule>(entity =>
@@ -385,3 +403,4 @@ public class ApplicationDbContext : DbContext
         });
     }
 }
+
