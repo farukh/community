@@ -193,7 +193,7 @@ def parse_pso_fuel(html,today):
             v=re.fullmatch(r"Rs\.?\s*([\d,]+(?:\.\d{1,2})?)\s*/\s*Ltr",r[1],re.I)
             if not v:
                 return []
-            values[labels[" ".join(r[0].split()).upper()]]=v[1]
+            values[labels[" ".join(r[0].split()).upper()]]=str(Decimal(v[1].replace(",","")).quantize(Decimal("0.01")))
         results.append(values)
     if not results or any(x!=results[0] for x in results[1:]):
         return []
@@ -284,7 +284,9 @@ def collect(today):
         if not robots_allowed(PSO_URL):
             raise ValueError("PSO robots rules do not permit this page")
         pso_html=fetch(PSO_URL,{"psopk.com"}).decode("utf-8",errors="replace")
-        candidates.extend(parse_pso_fuel(pso_html,today))
+        fuel=parse_pso_fuel(pso_html,today)
+        print("PSO dated fuel pair:", "verified" if len(fuel)==2 else "not verified; no candidate")
+        candidates.extend(fuel)
         lpg=parse_pso_lpg_observation(pso_html,today)
         if lpg:
             print("PSO LPG diagnostic:",json.dumps(lpg))

@@ -45,7 +45,7 @@ def pmd_page():
 
 class Parsers(unittest.TestCase):
     def test_pso_dated_table_and_duplicate_conflict(self):
-        rows=parse_pso_fuel(PSO_TABLE+PSO_TABLE+PSO_TABLE.replace("December 24","Dec 08"),TODAY)
+        rows=parse_pso_fuel(PSO_TABLE+PSO_TABLE.replace("303/Ltr","303.00/Ltr")+PSO_TABLE.replace("December 24","Dec 08"),TODAY)
         self.assertEqual({"petrol_pso_listed":303,"hsd_pso_listed":314},
                          {r["key"]:r["reading"]["value"] for r in rows})
         self.assertEqual([],parse_pso_fuel(PSO_TABLE,TODAY+dt.timedelta(days=1)))
