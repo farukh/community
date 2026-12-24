@@ -42,4 +42,48 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     repo.dispose();
   });
+
+  testWidgets('ticker scrolls gently, pauses and respects reduced motion', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 600);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final day = pakistanDay(DateTime.now());
+    final repo = _StubUtilities([
+      for (final key in ['petrol_ex_depot', 'hsd_ex_depot', 'lpg_consumer_cylinder'])
+        DailyReading(key: key, value: 302, effectiveOn: day,
+          validThrough: day, sourceName: 'OGRA', sourceUrl: 'https://www.ogra.org.pk',
+          station: null, verifiedAtUtc: DateTime.now().toUtc().toIso8601String(), visible: true),
+    ]);
+    Widget app(bool reduced) => MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+        child: child!,
+      ),
+      home: Scaffold(body: DailyUtilitiesTicker(repository: repo)),
+    );
+    await tester.pumpWidget(app(false));
+    await tester.pump();
+    final scroll = tester.widget<SingleChildScrollView>(find.byType(SingleChildScrollView)).controller!;
+    expect(scroll.offset, 0);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 1));
+    expect(scroll.offset, closeTo(28, 2));
+    await tester.tap(find.byTooltip('Pause ticker'));
+    await tester.pump();
+    final pausedAt = scroll.offset;
+    await tester.pump(const Duration(seconds: 6));
+    expect(scroll.offset, pausedAt);
+    expect(find.byTooltip('Resume ticker'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(app(true));
+    await tester.pump();
+    final reducedScroll = tester.widget<SingleChildScrollView>(find.byType(SingleChildScrollView)).controller!;
+    await tester.pump(const Duration(seconds: 6));
+    expect(reducedScroll.offset, 0);
+    expect(find.byTooltip('Pause ticker'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.dispose();
+  });
 }

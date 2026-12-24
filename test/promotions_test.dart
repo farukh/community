@@ -380,7 +380,7 @@ void main() {
     expect(find.text('Plumbers'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Plumbers')).dy,
-      lessThan(tester.getTopLeft(find.text('Water Plant Timing')).dy),
+      lessThan(tester.getTopLeft(find.text('Water Filtration')).dy),
     );
 
     await tester.pumpWidget(const SizedBox.shrink());

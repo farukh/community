@@ -2,15 +2,20 @@ import 'package:flutter/material.dart';
 import '../../core/network/api_client.dart';
 
 class FiltrationReadingsCard extends StatefulWidget {
-  const FiltrationReadingsCard({super.key, this.canWithdraw=false});
+  const FiltrationReadingsCard({super.key, this.canWithdraw=false, this.isActive=true});
   final bool canWithdraw;
+  final bool isActive;
   @override State<FiltrationReadingsCard> createState()=>_FiltrationReadingsCardState();
 }
 class _FiltrationReadingsCardState extends State<FiltrationReadingsCard> {
   final _api=ApiClient();
   List<Map<String,dynamic>>? _values;
   String? _error;
-  @override void initState(){super.initState();_load();}
+  @override void initState(){super.initState();if(widget.isActive)_load();}
+  @override void didUpdateWidget(covariant FiltrationReadingsCard oldWidget){
+    super.didUpdateWidget(oldWidget);
+    if(widget.isActive && !oldWidget.isActive)_load();
+  }
   Future<void> _load()async{
     try{final items=await _api.get('/api/filtration-readings') as List;
       if(mounted)setState((){_values=items.map((x)=>Map<String,dynamic>.from(x as Map)).toList();_error=null;});}
@@ -27,10 +32,10 @@ class _FiltrationReadingsCardState extends State<FiltrationReadingsCard> {
   @override Widget build(BuildContext context){
     final values=_values;
     return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text('Lilly A · Latest water tests',style:Theme.of(context).textTheme.titleMedium),
+      Text('Water quality · Latest tests (Lilly A)',style:Theme.of(context).textTheme.titleMedium),
       if(_error!=null) TextButton(onPressed:_load,child:Text(_error!)),
       if(values==null&&_error==null)const LinearProgressIndicator(),
-      if(values!=null&&values.isEmpty)const Text('No verified readings published yet.'),
+      if(values!=null&&values.isEmpty)const Text('No verified water test or TDS readings published yet.'),
       if(values!=null&&values.isNotEmpty)...[
         for(final kind in ['handheld','lab']) if(values.any((x)=>x['kind']==kind)) _reading(values.firstWhere((x)=>x['kind']==kind)),
         if(values.length>1)ExpansionTile(title:const Text('Reading history'),children:values.map(_reading).toList()),
