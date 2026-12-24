@@ -9,6 +9,8 @@ const dailyUtilityLabels = <String, String>{
   'lpg_consumer_kg': 'LPG (consumer)',
   'lpg_consumer_cylinder': 'LPG (consumer)',
   'pollen_islamabad': 'Islamabad pollen',
+  'petrol_pso_listed': 'PSO Petrol',
+  'hsd_pso_listed': 'PSO Diesel',
 };
 
 const dailyUtilityUnits = <String, String>{
@@ -17,6 +19,8 @@ const dailyUtilityUnits = <String, String>{
   'lpg_consumer_kg': 'Rs/kg',
   'lpg_consumer_cylinder': 'Rs/11.8 kg cylinder',
   'pollen_islamabad': 'grains/m³',
+  'petrol_pso_listed': 'Rs/L',
+  'hsd_pso_listed': 'Rs/L',
 };
 
 String pakistanDay(DateTime now) =>
@@ -192,6 +196,7 @@ class _DailyUtilitiesTickerState extends State<DailyUtilitiesTicker> with Widget
           Text('Last verified: ${reading.verifiedDate} (PKT)'),
           Text('Source: ${reading.sourceName}'),
           if (reading.key.endsWith('ex_depot')) const Text('Ex-depot rate, not a local pump quote.'),
+          if (reading.key.endsWith('_pso_listed')) const Text('PSO’s own published price, excluding freight. Not a government cap or a local pump quote.'),
           if (reading.key == 'pollen_islamabad') const Text('Station reading; not a DHA Valley measurement.'),
           TextButton(onPressed: () async {
             final uri = Uri.tryParse(reading.sourceUrl);

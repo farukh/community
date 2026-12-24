@@ -11,7 +11,20 @@ namespace Community.Api.Controllers;
 public sealed class DailyUtilitiesController(ApplicationDbContext db) : ControllerBase
 {
     // These keys fix the meaning and units; producer prices cannot be entered as LPG consumer prices.
-    public static readonly string[] Keys = ["petrol_ex_depot", "hsd_ex_depot", "lpg_consumer_kg", "lpg_consumer_cylinder", "pollen_islamabad"];
+    public static readonly string[] Keys = ["petrol_ex_depot", "hsd_ex_depot", "lpg_consumer_kg", "lpg_consumer_cylinder", "pollen_islamabad", "petrol_pso_listed", "hsd_pso_listed"];
+    public const string PsoSourceName = "PSO (published rates excluding freight)";
+    public const string PsoSourceUrl = "https://psopk.com/en/fuels/fuel-prices";
+    public static string? EquivalentGovernmentKey(string key) => key switch
+    {
+        "petrol_pso_listed" => "petrol_ex_depot",
+        "hsd_pso_listed" => "hsd_ex_depot",
+        _ => null
+    };
+    public static bool HasCurrentGovernmentReading(string key, IEnumerable<DailyUtilityReading> rows, DateOnly today)
+    {
+        var equivalent = EquivalentGovernmentKey(key);
+        return equivalent != null && rows.Any(x => x.Key == equivalent && x.EffectiveOn <= today && x.ValidThrough >= today);
+    }
     public static DateOnly PakistanDate(DateTime utc) => DateOnly.FromDateTime(utc.AddHours(5));
     public static bool IsCurrent(DailyUtilityReading row, DateOnly today) =>
         row.Visible && row.EffectiveOn <= today && row.ValidThrough >= today;
@@ -24,15 +37,19 @@ public sealed class DailyUtilitiesController(ApplicationDbContext db) : Controll
         !string.IsNullOrWhiteSpace(input.Station) && decimal.Truncate(input.Value) == input.Value)) &&
         (key == "pollen_islamabad" || string.IsNullOrWhiteSpace(input.Station)) &&
         !string.IsNullOrWhiteSpace(input.SourceName) &&
-        !string.IsNullOrWhiteSpace(input.SourceUrl) && CommunityServicesController.ValidPublicLink(input.SourceUrl);
+        !string.IsNullOrWhiteSpace(input.SourceUrl) && CommunityServicesController.ValidPublicLink(input.SourceUrl) &&
+        (EquivalentGovernmentKey(key) == null || (input.SourceName == PsoSourceName && input.SourceUrl == PsoSourceUrl && input.EffectiveOn == input.ValidThrough));
 
     [AllowAnonymous, HttpGet]
     public async Task<IActionResult> Public(CancellationToken ct)
     {
         var today = PakistanDate(DateTime.UtcNow);
-        return Ok(await db.DailyUtilityReadings.AsNoTracking()
-            .Where(x => x.Visible && x.EffectiveOn <= today && x.ValidThrough >= today)
-            .OrderBy(x => x.Key).ToListAsync(ct));
+        var rows = await db.DailyUtilityReadings.AsNoTracking()
+            .Where(x => x.EffectiveOn <= today && x.ValidThrough >= today)
+            .OrderBy(x => x.Key).ToListAsync(ct);
+        // Supplier fallback has a separate meaning/key; never override or expose
+        // a second rate next to a current (possibly deliberately hidden) government record.
+        return Ok(rows.Where(x => x.Visible && !HasCurrentGovernmentReading(x.Key, rows, today)).ToList());
     }
 
     [Authorize(Roles = "Admin"), HttpGet("admin")]
