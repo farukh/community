@@ -8,11 +8,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../data/repositories/promotions_repository.dart';
 import 'whatsapp_button.dart';
 import 'sponsor_creative.dart';
+import 'campaign_features.dart';
 
 class HomeSponsor extends StatefulWidget {
-  const HomeSponsor({super.key, this.repository, this.isActive = true});
+  const HomeSponsor({super.key, this.repository, this.isActive = true, this.previewBusiness});
   final PromotionsRepository? repository;
   final bool isActive;
+  final Map<String, dynamic>? previewBusiness;
 
   @override
   State<HomeSponsor> createState() => _HomeSponsorState();
@@ -45,6 +47,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.previewBusiness != null) return;
     unawaited(_reload());
     _refresh = Timer.periodic(const Duration(minutes: 5), (_) => _reload());
   }
@@ -74,6 +77,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   }
 
   List<Map<String, dynamic>> get _sponsors {
+    if (widget.previewBusiness != null) return [widget.previewBusiness!];
     final placement = _placement;
     return placement != null &&
             (placement.expiresAt == null || placement.freshAt(_repository.now()))
@@ -148,7 +152,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   }
 
   void _track(Object? booking, String kind) {
-    if (!_livePlacement || booking is! int ||
+    if (widget.previewBusiness != null || !_livePlacement || booking is! int ||
         !_sponsors.any((sponsor) => sponsor['bookingId'] == booking)) {
       return;
     }
@@ -175,7 +179,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   }
 
   Future<void> _reload() async {
-    if (!mounted || !widget.isActive || _loading) return;
+    if (!mounted || widget.previewBusiness != null || !widget.isActive || _loading) return;
     _loading = true;
     try {
       if (!_readCache) {
@@ -229,6 +233,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final sponsors = _sponsors;
+    final preview = widget.previewBusiness != null;
     if (sponsors.isEmpty) return const SizedBox.shrink();
     final index = _offset % sponsors.length;
     final business = sponsors[index];
@@ -242,7 +247,8 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     final categoryName = (business['categoryName'] as String?)?.trim();
     final phone =
         (business['phoneNumber'] ?? business['secondaryNumber']) as String?;
-    return Container(
+    final offer = campaignFeaturesEnabled ? business['campaignOffer'] as String? : null;
+    final sponsorCard = Container(
       key: _card,
       width: double.infinity,
       margin: const EdgeInsets.only(top: 12, bottom: 16),
@@ -261,7 +267,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
             children: [
               Expanded(
                 child: Text(
-                  visitingCard ? 'Sponsored · Tap to enlarge' : 'Sponsored',
+                  preview ? 'Sponsored · Private preview' : (visitingCard ? 'Sponsored · Tap to enlarge' : 'Sponsored'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12),
@@ -291,12 +297,17 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
               ],
             ],
           ),
+          if (offer != null && offer.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(offer,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
           if (image != null)
             SponsorCreative(
               name: name,
               category: categoryName,
               image: image,
               visitingCard: visitingCard,
+              preview: preview,
+              allowPreviewEnlarge: preview,
               height: wideLayout ? 104 : 80,
               onCardVisibilityChanged: _cardVisibilityChanged,
               onCallTap: () => _track(business['bookingId'], 'call'),
@@ -317,7 +328,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
               TextButton.icon(
                 icon: const Icon(Icons.call_outlined),
                 label: Text('Call $phone'),
-                onPressed: () async {
+                onPressed: preview ? null : () async {
                   _track(business['bookingId'], 'call');
                   var launched = false;
                   try {
@@ -334,7 +345,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
                   }
                 },
               ),
-            WhatsAppButton(
+            if (!preview) WhatsAppButton(
               number: business['whatsAppNumber'] as String?,
               onTap: () => _track(business['bookingId'], 'whatsapp'),
             ),
@@ -342,5 +353,102 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
         ],
       ),
     );
+    final deals = campaignFeaturesEnabled
+        ? sponsors.where((row) => row['campaignOffer'] is String &&
+            (row['campaignOffer'] as String).trim().isNotEmpty).toList()
+        : <Map<String, dynamic>>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        sponsorCard,
+        if (deals.isNotEmpty) LocalDealsRow(deals: deals, preview: preview),
+      ],
+    );
   }
+}
+
+/// Paid Home campaign offers only: no separate inventory, payment, or stats.
+class LocalDealsRow extends StatelessWidget {
+  const LocalDealsRow({super.key, required this.deals, this.preview = false});
+  final List<Map<String, dynamic>> deals;
+  final bool preview;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Local Deals', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        const Text('Sponsored local offers', style: TextStyle(fontSize: 12)),
+        const SizedBox(height: 5),
+        SizedBox(
+          height: 110,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: deals.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final row = deals[i];
+              final name = row['name'] as String;
+              final image = decodeSponsorImage(row['homeImage']);
+              final offer = row['campaignOffer'] as String;
+              return SizedBox(
+                width: 132,
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => showDialog<void>(context: context, builder: (ctx) =>
+                      AlertDialog(
+                        title: Text(name),
+                        content: SingleChildScrollView(child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (image != null) Image.memory(image, fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                            Text(offer, style: Theme.of(ctx).textTheme.titleLarge),
+                            if (row['offerStartsOn'] != null && row['offerEndsOn'] != null)
+                              Text("${row['offerStartsOn']} to ${row['offerEndsOn']} (PKT)"),
+                            if (preview) const Text('Private preview — not a published offer.'),
+                          ],
+                        )),
+                        actions: [
+                          if (!preview && (row['phoneNumber'] ?? row['secondaryNumber']) is String)
+                            TextButton(onPressed: () async {
+                              try { await launchUrl(Uri(scheme: 'tel',
+                                path: (row['phoneNumber'] ?? row['secondaryNumber']) as String)); } catch (_) {}
+                            }, child: const Text('Call')),
+                          if (!preview) WhatsAppButton(number: row['whatsAppNumber'] as String?),
+                          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+                        ],
+                      )),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (image != null)
+                            SizedBox(height: 39, child: Image.memory(image, fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => const Icon(Icons.storefront_outlined)))
+                          else const Icon(Icons.local_offer_outlined, size: 30),
+                          const SizedBox(height: 4),
+                          Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12)),
+                          Text(offer, maxLines: 2, overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
 }

@@ -1,0 +1,85 @@
+import 'package:community/core/network/api_client.dart';
+import 'package:community/data/repositories/promotions_repository.dart';
+import 'package:community/features/promotions/campaign_features.dart';
+import 'package:community/features/promotions/home_sponsor.dart';
+import 'package:community/features/promotions/sponsor_preview_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+  test('preview token stays in URL fragment and feature is staging-only', () {
+    final code = List.filled(43, 'a').join();
+    final uri = Uri.parse(sponsorPreviewLink(code));
+    expect(uri.host, 'snhub.runasp.net');
+    expect(uri.query, isEmpty);
+    expect(uri.fragment, 'preview=$code');
+    expect(validSponsorPreviewCode(code), isTrue);
+    expect(validSponsorPreviewCode('abc'), isFalse);
+    expect(previewCodeFromFragment(uri.fragment), campaignFeaturesEnabled ? code : null);
+  });
+
+  testWidgets('private renderer makes no requests, no call action, no impressions', (tester) async {
+    final requests = <String>[];
+    final repo = PromotionsRepository(api: ApiClient(client: MockClient((request) async {
+      requests.add(request.url.path);
+      return http.Response('', 500);
+    })));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(
+      child: SizedBox(width: 320, child: HomeSponsor(repository: repo,
+        previewBusiness: const {'name':'Valley Shop','campaignOffer':'New Year 20% off',
+          'phoneNumber':'+923001234567','whatsAppNumber':'+923001234567'})),
+    ))));
+    await tester.pump();
+    expect(find.text('Sponsored · Private preview'), findsOneWidget);
+    expect(find.text('Call +923001234567'), findsOneWidget);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Call +923001234567')).onPressed, isNull);
+    expect(find.text('WhatsApp'), findsNothing);
+    expect(find.text('Local Deals'), campaignFeaturesEnabled ? findsOneWidget : findsNothing);
+    if (campaignFeaturesEnabled) {
+      await tester.tap(find.text('Valley Shop').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Private preview — not a published offer.'), findsOneWidget);
+      expect(find.text('Call'), findsNothing);
+      expect(find.text('WhatsApp'), findsNothing);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+    }
+    await tester.pump(const Duration(seconds: 35));
+    expect(requests, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.dispose();
+  });
+
+  testWidgets('staging preview expires/revalidates and cannot cache or report', (tester) async {
+    if (!campaignFeaturesEnabled) return;
+    final requests = <String>[];
+    final code = List.filled(43, 'x').join();
+    var active = true;
+    final now = DateTime.utc(2026, 12, 24, 16);
+    final repo = PromotionsRepository(now: () => now, api: ApiClient(client: MockClient((request) async {
+      requests.add('${request.method} ${request.url.path}');
+      expect(request.url.query, isEmpty);
+      expect(request.body, '{"token":"$code"}');
+      return active
+        ? http.Response('{"business":{"name":"Holiday bakery"},"expiresAtUtc":"2026-12-25T16:00:00Z"}', 200)
+        : http.Response('', 404);
+    })));
+    await tester.pumpWidget(MaterialApp(home: SponsorPreviewScreen(initialCode: code, repository: repo)));
+    await tester.pumpAndSettle();
+    expect(find.text('Holiday bakery'), findsOneWidget);
+    expect(find.text('Water Supply'), findsOneWidget);
+    active = false;
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text('Holiday bakery'), findsNothing);
+    expect(find.textContaining('Preview unavailable'), findsOneWidget);
+    expect(requests, ['POST /api/promotions/private-preview', 'POST /api/promotions/private-preview']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.dispose();
+  });
+}

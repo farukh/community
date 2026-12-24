@@ -28,7 +28,7 @@ public sealed class StagingBatchMigrationTests
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO Admins(Email,PasswordHash,IsActive,CreatedAtUtc) VALUES ({"owner@example.test"},{"synthetic-hash"},{true},{DateTime.UtcNow})");
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO OfficialNotices(Id,Title,Category,Source,Body) VALUES ({noticeId},{"Existing test notice"},{"General"},{"Test office"},{"Original text"})");
         var pending = (await db.Database.GetPendingMigrationsAsync()).ToArray();
-        Assert.Equal(new[] { "20261223091000_AddScopedOperatorsAndFiltration", "20261223092000_AddDailyUtilities", "20261224132000_AddDailyUtilitySyncProvenance" }, pending);
+        Assert.Equal(new[] { "20261223091000_AddScopedOperatorsAndFiltration", "20261223092000_AddDailyUtilities", "20261224132000_AddDailyUtilitySyncProvenance", "20261224160000_AddPromotionCampaignDrafts" }, pending);
         Assert.False(db.Database.HasPendingModelChanges());
         await db.GetService<IMigrator>().MigrateAsync("20261223092000_AddDailyUtilities");
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO DailyUtilityReadings([Key],Value,EffectiveOn,ValidThrough,SourceName,SourceUrl,VerifiedAtUtc,Visible) VALUES ({"manual"},{100m},{new DateOnly(2026,12,24)},{new DateOnly(2026,12,24)},{"Manual"},{"https://example.test"}, {DateTime.UtcNow},{true})");

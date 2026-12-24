@@ -303,6 +303,97 @@ public class PromotionsTests
             .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>()).Roles);
     }
 
+    [Fact]
+    public async Task Campaign_drafts_are_private_revocable_expiring_and_pay_gate_is_preserved()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var clock = new TestClock();
+        var drafts = new AdminPromotionDraftsController(db, clock);
+        var preview = new PromotionPreviewController(db, clock);
+        var admin = new AdminPromotionsController(db, clock);
+        var feed = new PromotionsController(db, clock);
+        var stage = Environment.GetEnvironmentVariable("NH_CAMPAIGN_STAGING_TEST") == "1";
+        var request = new PreviewDraftRequest(5, false, null, "New Year: 20% off");
+        if (!stage)
+        {
+            Assert.IsType<NotFoundResult>((await drafts.Create(request, Ct)).Result);
+            Assert.IsType<NotFoundResult>((await preview.Read(new("not-a-code"), Ct)).Result);
+            Assert.IsType<NotFoundResult>((await drafts.List(Ct)).Result);
+            return;
+        }
+        Assert.Equal("Admin", Assert.Single(typeof(AdminPromotionDraftsController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>()).Roles);
+        Assert.IsType<BadRequestObjectResult>((await drafts.Create(request with { ContactId = 3 }, Ct)).Result);
+        var draft = Assert.IsType<PreviewDraftDto>(Assert.IsType<OkObjectResult>((await drafts.Create(request, Ct)).Result).Value);
+        Assert.Empty(await db.Promotions.ToListAsync());
+        Assert.Empty(await db.PromotionSlots.ToListAsync());
+        Assert.Empty((await feed.ActiveV11(Ct, true)).HomeSponsors);
+        Assert.IsType<NotFoundResult>((await preview.Read(new("not-a-code"), Ct)).Result);
+        async Task<PreviewLinkDto> Share() =>
+            Assert.IsType<PreviewLinkDto>(Assert.IsType<OkObjectResult>((await drafts.Share(draft.Id, Ct)).Result).Value);
+        async Task<PrivatePreviewDto> Read(string code) =>
+            Assert.IsType<PrivatePreviewDto>(Assert.IsType<OkObjectResult>((await preview.Read(new(code), Ct)).Result).Value);
+
+        var first = await Share();
+        Assert.Equal(43, first.Token.Length);
+        Assert.NotEqual(first.Token, (await db.PromotionPreviewDrafts.SingleAsync()).TokenHash);
+        var view = await Read(first.Token);
+        Assert.Null(view.Business.BookingId);
+        Assert.Equal(request.CampaignOffer, view.Business.CampaignOffer);
+        Assert.Empty(await db.HomeSponsorDays.ToListAsync());
+        Assert.Empty(await db.PromotionPayments.ToListAsync());
+        var rotated = await Share();
+        Assert.NotEqual(first.Token, rotated.Token);
+        Assert.IsType<NotFoundResult>((await preview.Read(new(first.Token), Ct)).Result);
+        Assert.IsType<NoContentResult>(await drafts.Revoke(draft.Id, Ct));
+        Assert.IsType<NotFoundResult>((await preview.Read(new(rotated.Token), Ct)).Result);
+        var expiring = await Share();
+        clock.Now = clock.Now.AddHours(24);
+        Assert.IsType<NotFoundResult>((await preview.Read(new(expiring.Token), Ct)).Result);
+        clock.Now = clock.Now.AddHours(-24);
+        var editLink = await Share();
+        Assert.IsType<OkObjectResult>((await drafts.Edit(draft.Id, request with { CampaignOffer = "New Year: 25% off" }, Ct)).Result);
+        Assert.IsType<NotFoundResult>((await preview.Read(new(editLink.Token), Ct)).Result);
+        var liveLink = await Share();
+
+        var other = await Book(admin, PromotionPackage.Home, 1);
+        var bookingRequest = new CreatePromotionRequest(5, PromotionPackage.Home, Start, Start, 100, true, draft.Id);
+        Assert.IsType<ConflictObjectResult>((await admin.Create(bookingRequest, Ct)).Result);
+        Assert.NotNull(await Read(liveLink.Token)); // conflict did not consume draft
+        await admin.Cancel(other.Id, Ct);
+        Assert.IsType<BadRequestObjectResult>((await admin.Create(bookingRequest with { Package = PromotionPackage.Featured }, Ct)).Result);
+        var booked = Assert.IsType<PromotionDto>(Assert.IsType<ObjectResult>((await admin.Create(bookingRequest, Ct)).Result).Value);
+        Assert.IsType<ConflictObjectResult>((await admin.Create(bookingRequest, Ct)).Result);
+        Assert.IsType<NotFoundResult>((await preview.Read(new(liveLink.Token), Ct)).Result);
+        Assert.Empty((await feed.ActiveV11(Ct, true)).HomeSponsors);
+        await admin.RecordPayment(booked.Id, new(Guid.NewGuid(), Start, 40, "cash", null), Ct);
+        Assert.Empty((await feed.ActiveV11(Ct, true)).HomeSponsors);
+        await admin.RecordPayment(booked.Id, new(Guid.NewGuid(), Start, 60, "cash", null), Ct);
+        var active = Assert.Single((await feed.ActiveV11(Ct, true)).HomeSponsors);
+        Assert.Equal("New Year: 25% off", active.CampaignOffer);
+        Assert.Equal(Start, active.OfferStartsOn);
+        Assert.Equal(Start, active.OfferEndsOn);
+        Assert.Equal(booked.Id, active.BookingId);
+        Assert.Empty(await db.HomeSponsorDays.ToListAsync());
+        await admin.SetCategory("BusinessContacts", new(false), Ct);
+        Assert.Empty((await feed.ActiveV11(Ct, true)).HomeSponsors);
+    }
+
+    [Fact]
+    public void Campaign_draft_migration_is_additive()
+    {
+        using var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer("Server=localhost;Database=ToolingOnly;Integrated Security=true").Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+        var sql = db.GetService<IMigrator>().GenerateScript(
+            "20261224132000_AddDailyUtilitySyncProvenance", "20261224160000_AddPromotionCampaignDrafts");
+        Assert.Contains("CREATE TABLE [PromotionPreviewDrafts]", sql);
+        Assert.Contains("ALTER TABLE [Promotions] ADD [CampaignOffer]", sql);
+        Assert.DoesNotContain("DROP", sql);
+    }
+
     private static PromotionDto GetOk(ActionResult<PromotionDto> result) =>
         Assert.IsType<PromotionDto>(Assert.IsType<OkObjectResult>(result.Result).Value);
 

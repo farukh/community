@@ -8,6 +8,8 @@ import '../../../data/repositories/promotions_repository.dart';
 import '../admin_common.dart';
 import 'admin_home_creative_dialog.dart';
 import 'admin_home_sponsor_stats_dialog.dart';
+import 'admin_promotion_drafts_screen.dart';
+import '../../promotions/campaign_features.dart';
 
 class AdminPromotionsScreen extends StatefulWidget {
   const AdminPromotionsScreen({
@@ -215,7 +217,7 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
     }
   }
 
-  Future<void> _newBooking([Map<String, dynamic>? existing]) async {
+  Future<bool> _newBooking([Map<String, dynamic>? existing, Map<String, dynamic>? draft]) async {
     setState(() => _busy = true);
     try {
       final categories = await _repo.categories();
@@ -230,13 +232,13 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
                   .fetchContacts())
               .where((contact) => enabled.containsKey(contact.category))
               .toList();
-      if (!mounted) return;
+      if (!mounted) return false;
       if (contacts.isEmpty) {
         showAdminSuccess(
           context,
           'Enable a promotion category and add a listing to it first.',
         );
-        return;
+        return false;
       }
       final choices = {
         for (final contact in contacts)
@@ -248,12 +250,36 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
         builder: (_) => _PromotionForm(
           contacts: choices,
           existing: existing,
+          draftContact: draft?['contactId'] as int?,
           save: existing == null
-              ? _repo.create
+              ? (fields) => _repo.create({ ...fields, if (draft != null) 'previewDraftId': draft['id'] as String })
               : (data) => _repo.edit(existing['id'] as int, data),
         ),
       );
       if (saved == true && mounted) await _reload();
+      return saved == true;
+    } catch (error) {
+      if (mounted) handleAdminError(context, error);
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _manageDrafts() async {
+    setState(() => _busy = true);
+    try {
+      final categories = await _repo.categories();
+      final enabled = { for (final row in categories) if (row['allowed'] == true)
+        row['code'] as String: row['name'] as String };
+      final contacts = (await (widget.contactsRepository ?? ContactsRepository(client: _contactApi)).fetchContacts())
+          .where((contact) => enabled.containsKey(contact.category));
+      final choices = { for (final contact in contacts) contact.id: '${contact.name} · ${enabled[contact.category]}' };
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+        AdminPromotionDraftsScreen(repository: _repo, contacts: choices,
+          book: (row) => _newBooking(null, row))));
+      if (mounted) await _reload();
     } catch (error) {
       if (mounted) handleAdminError(context, error);
     } finally {
@@ -495,6 +521,9 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
                       label: const Text('New booking'),
                     ),
                   ),
+                  if (campaignFeaturesEnabled) Align(alignment: Alignment.centerLeft,
+                    child: FilledButton.tonalIcon(onPressed: _busy ? null : _manageDrafts,
+                      icon: const Icon(Icons.preview_outlined), label: const Text('Campaign drafts & previews'))),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
@@ -654,12 +683,14 @@ class _PromotionForm extends StatefulWidget {
     this.contacts,
     this.booking,
     this.existing,
+    this.draftContact,
     required this.save,
   });
 
   final Map<int, String>? contacts;
   final Map<String, dynamic>? booking;
   final Map<String, dynamic>? existing;
+  final int? draftContact;
   final Future<void> Function(Map<String, Object>) save;
 
   @override
@@ -684,6 +715,11 @@ class _PromotionFormState extends State<_PromotionForm> {
   void initState() {
     super.initState();
     final row = widget.existing;
+    if (widget.draftContact != null) {
+      _contact = widget.contacts!.containsKey(widget.draftContact) ? widget.draftContact : null;
+      _package = 2;
+      _sharedHome = true;
+    }
     if (row == null) return;
     final contact = row['contactId'] as int;
     _contact = widget.contacts!.containsKey(contact) ? contact : null;
@@ -793,7 +829,7 @@ class _PromotionFormState extends State<_PromotionForm> {
             ? 'Record payment'
             : widget.existing != null
             ? 'Edit promotion booking'
-            : 'New promotion booking',
+            : widget.draftContact != null ? 'Book approved draft' : 'New promotion booking',
       ),
       content: SizedBox(
         width: 420,
@@ -849,7 +885,7 @@ class _PromotionFormState extends State<_PromotionForm> {
                         ),
                       ),
                   ],
-                  onChanged: _saving
+                  onChanged: _saving || widget.draftContact != null
                       ? null
                       : (value) => setState(() => _contact = value),
                 ),
@@ -858,7 +894,7 @@ class _PromotionFormState extends State<_PromotionForm> {
                   decoration: const InputDecoration(labelText: 'Package'),
                   items: [
                     for (final entry in _labels.entries)
-                      DropdownMenuItem(
+                      if (widget.draftContact == null || entry.key != 1) DropdownMenuItem(
                         value: entry.key,
                         child: Text(entry.value),
                       ),

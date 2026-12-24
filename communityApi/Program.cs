@@ -96,6 +96,15 @@ builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+#if NEIGHBORHUB_STAGING
+    // Shared narrow limit for capability lookups; no IP or token tracking.
+    options.AddFixedWindowLimiter("private-sponsor-preview", settings =>
+    {
+        settings.PermitLimit = 120;
+        settings.Window = TimeSpan.FromMinutes(1);
+        settings.QueueLimit = 0;
+    });
+#endif
     options.AddFixedWindowLimiter("home-sponsor-stats", settings =>
     {
         settings.PermitLimit = 180;
