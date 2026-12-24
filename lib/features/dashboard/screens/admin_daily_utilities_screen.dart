@@ -32,6 +32,23 @@ class _AdminDailyUtilitiesScreenState extends State<AdminDailyUtilitiesScreen> {
     if (result == true && mounted) _load();
   }
 
+  Future<void> _allowAutomatic(String key) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('Allow automatic updates?'),
+      content: const Text('Your current reading stays unchanged until the next verified government-source update. Saving a manual reading again restores the override.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Allow'))],
+    ));
+    if (confirmed != true || !mounted) return;
+    setState(() => _loading = true);
+    try {
+      await _repository.allowAutomatic(key);
+      if (mounted) { showAdminSuccess(context, 'Automatic updates allowed'); await _load(); }
+    } catch (e) {
+      if (mounted) { handleAdminError(context, e); setState(() => _loading = false); }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: buildAdminAppBar('Daily Utilities', onRefresh: _loading ? null : _load),
@@ -43,10 +60,18 @@ class _AdminDailyUtilitiesScreenState extends State<AdminDailyUtilitiesScreen> {
         const AdminHeaderCard(icon: Icons.local_gas_station_outlined, title: 'Daily rates & readings',
           subtitle: 'Enter verified rates from official notices. LPG must be a consumer rate, not producer price. Pollen must be an Islamabad station reading. Expired or hidden records never appear on Home.'),
         for (final key in dailyUtilityLabels.keys)
-          Card(child: ListTile(title: Text('${dailyUtilityLabels[key]} • ${dailyUtilityUnits[key]}'),
+          Card(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(title: Text('${dailyUtilityLabels[key]} • ${dailyUtilityUnits[key]}'),
             subtitle: Text(_readings[key] == null ? 'Not configured' :
               '${_readings[key]!.displayValue} · ${_readings[key]!.effectiveOn} to ${_readings[key]!.validThrough}\n${_readings[key]!.currentAt(DateTime.now()) ? "Visible" : "Hidden or expired"}'),
-            trailing: const Icon(Icons.edit_outlined), onTap: () => _edit(key))),
+            trailing: const Icon(Icons.edit_outlined), onTap: () => _edit(key)),
+            if (const String.fromEnvironment('NEIGHBORHUB_ENV') == 'staging' && _readings[key] != null)
+              Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Row(children: [
+                Expanded(child: Text(_readings[key]!.allowsAutomaticUpdates ? 'Automatic updates allowed' : 'Manual override until expiry')),
+                if (!_readings[key]!.allowsAutomaticUpdates)
+                  TextButton(onPressed: () => _allowAutomatic(key), child: const Text('Allow automatic')),
+              ])),
+          ])),
       ]))),
   );
 }

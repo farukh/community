@@ -27,10 +27,12 @@ class DailyReading {
   final String? station;
   final num value;
   final bool visible;
+  final bool allowsAutomaticUpdates;
 
   const DailyReading({required this.key, required this.value, required this.effectiveOn,
     required this.validThrough, required this.sourceName, required this.sourceUrl,
-    required this.station, required this.verifiedAtUtc, required this.visible});
+    required this.station, required this.verifiedAtUtc, required this.visible,
+    this.allowsAutomaticUpdates = false});
 
   factory DailyReading.fromJson(Map<String, dynamic> json) => DailyReading(
     key: json['key'] as String, value: json['value'] as num,
@@ -38,6 +40,7 @@ class DailyReading {
     sourceName: json['sourceName'] as String, sourceUrl: json['sourceUrl'] as String,
     station: json['station'] as String?, verifiedAtUtc: json['verifiedAtUtc'] as String,
     visible: json['visible'] == true,
+    allowsAutomaticUpdates: json['allowsAutomaticUpdates'] == true,
   );
 
   bool currentAt(DateTime now) {
@@ -64,6 +67,9 @@ class DailyUtilitiesRepository {
   }
   Future<void> save(String key, Map<String, dynamic> data) async {
     await _client.put('/api/daily-utilities/admin/$key', body: data, auth: true);
+  }
+  Future<void> allowAutomatic(String key) async {
+    await _client.post('/api/daily-utilities/admin/$key/allow-automatic', auth: true, body: <String,dynamic>{});
   }
   void dispose() => _client.dispose();
 }

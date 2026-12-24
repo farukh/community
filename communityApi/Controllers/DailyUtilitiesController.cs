@@ -58,9 +58,26 @@ public sealed class DailyUtilitiesController(ApplicationDbContext db) : Controll
         row.SourceUrl = input.SourceUrl.Trim();
         row.Station = string.IsNullOrWhiteSpace(input.Station) ? null : input.Station.Trim();
         row.Visible = input.Visible;
+        row.AllowsAutomaticUpdates = false; // An explicit Admin save always takes precedence.
         row.VerifiedAtUtc = utc;
         await db.SaveChangesAsync(ct);
         return Ok(row);
+    }
+
+    [Authorize(Roles = "Admin"), HttpPost("admin/{key}/allow-automatic")]
+    public async Task<IActionResult> AllowAutomatic(string key, CancellationToken ct)
+    {
+#if NEIGHBORHUB_STAGING
+        if (!Keys.Contains(key)) return NotFound();
+        var row = await db.DailyUtilityReadings.FindAsync([key], ct);
+        if (row is null) return NotFound();
+        // Keep the actual existing measurement and provenance unchanged until a verified sync arrives.
+        row.AllowsAutomaticUpdates = true;
+        await db.SaveChangesAsync(ct);
+        return Ok(row);
+#else
+        return NotFound();
+#endif
     }
 
     public sealed record ReadingInput(decimal Value, DateOnly EffectiveOn, DateOnly ValidThrough,
