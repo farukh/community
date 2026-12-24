@@ -49,6 +49,7 @@ class HomeScreen extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
             children: [
+              DailyUtilitiesTicker(isActive: isActive),
               Text(
                 'Community Services',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -85,7 +86,6 @@ class HomeScreen extends StatelessWidget {
                     _open(context, const ContactsScreen(showBackButton: true)),
               ),
               HomeSponsor(repository: promotionsRepository, isActive: isActive),
-              DailyUtilitiesTicker(isActive: isActive),
               if (askNeighborHubEnabled) const AskNeighborHubEntry(),
               const SizedBox(height: 12),
               Text(
@@ -97,8 +97,8 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               _ServiceRow(
-                title: 'Water Plant Timing',
-                summary: 'Filtration plant hours',
+                title: 'Water Filtration',
+                summary: 'Plant hours & water test readings',
                 icon: Icons.water_outlined,
                 accent: AppColors.waterDarkGreen,
                 onTap: () => _open(
