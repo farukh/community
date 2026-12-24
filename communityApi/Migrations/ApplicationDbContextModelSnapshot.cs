@@ -278,6 +278,7 @@ namespace communityApi.Migrations
             modelBuilder.Entity("Community.Api.Models.DailyUtilityReading", b =>
                 {
                     b.Property<string>("Key").HasMaxLength(32).HasColumnType("nvarchar(32)");
+                    b.Property<bool>("AllowsAutomaticUpdates").HasColumnType("bit");
                     b.Property<DateOnly>("EffectiveOn").HasColumnType("date");
                     b.Property<DateOnly>("ValidThrough").HasColumnType("date");
                     b.Property<string>("SourceName").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");

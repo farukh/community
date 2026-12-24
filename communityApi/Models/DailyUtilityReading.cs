@@ -20,4 +20,5 @@ public sealed class DailyUtilityReading
     public string? Station { get; set; }
     public DateTime VerifiedAtUtc { get; set; }
     public bool Visible { get; set; }
+    public bool AllowsAutomaticUpdates { get; set; }
 }

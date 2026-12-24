@@ -1,0 +1,62 @@
+name: Official daily utilities (snhub only)
+on:
+  pull_request:
+    paths:
+      - 'tools/daily_utilities/**'
+      - '.github/workflows/daily-utilities-sync.yml'
+  schedule:
+    - cron: '15 1 * * *'
+    - cron: '35 7 * * *'
+  workflow_dispatch:
+    inputs:
+      apply_to_snhub:
+        description: Apply verified values to staging (default source-only dry run)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: daily-utilities-staging
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: cd tools/daily_utilities && python3 -m unittest -v
+  production-guard:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: dotnet test communityApi.Tests/communityApi.Tests.csproj -c Release -p:DefineConstants=NEIGHBORHUB_PRODUCTION --filter FullyQualifiedName~Unguarded_or_production_import_is_not_found
+  refresh:
+    needs: tests
+    if: github.repository_id == '1375466867' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: monsterasp_staging
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check official sources; write only when separately enabled
+        env:
+          DAILY_UTILITY_IMPORT_TOKEN: ${{ secrets.SNHUB_DAILY_UTILITY_IMPORT_TOKEN }}
+          ENABLE_SCHEDULED_SYNC: ${{ vars.SNHUB_DAILY_UTILITY_IMPORT_ENABLED }}
+          APPLY_MANUAL: ${{ inputs.apply_to_snhub }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          command -v pdftotext
+          if [[ "$EVENT" = "workflow_dispatch" && "$APPLY_MANUAL" = "true" ]] || [[ "$EVENT" = "schedule" && "$ENABLE_SCHEDULED_SYNC" = "true" ]]; then
+            python3 -u tools/daily_utilities/sync.py --send --apply
+          else
+            python3 -u tools/daily_utilities/sync.py
+          fi
