@@ -12,6 +12,8 @@ import 'core/theme/app_theme.dart';
 import 'core/web/web_app_shell.dart';
 import 'features/community_services/community_services_scope.dart';
 import 'features/splash/splash_screen.dart';
+import 'features/promotions/campaign_features.dart';
+import 'features/promotions/sponsor_preview_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -85,7 +87,9 @@ class _CommunityHubAppState extends State<CommunityHubApp>
         final content = child ?? const SizedBox.shrink();
         return CommunityServicesScope(child: WebAppShell(child: content));
       },
-      home: const SplashScreen(),
+      home: kIsWeb && previewCodeFromFragment(Uri.base.fragment) != null
+          ? SponsorPreviewScreen(initialCode: previewCodeFromFragment(Uri.base.fragment))
+          : const SplashScreen(),
     );
   }
 }

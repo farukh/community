@@ -66,7 +66,10 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
                 contact.WhatsAppNumber, category.Name,
                 includeCreative && slot.Placement == PromotionRules.Home && slot.Promotion.ShowVisitingCard,
                 includeCreative && slot.Placement == PromotionRules.Home ? slot.Promotion.HomeImage : null,
-                includeCreative && slot.Placement == PromotionRules.Home ? slot.PromotionId : null) }
+                includeCreative && slot.Placement == PromotionRules.Home ? slot.PromotionId : null,
+                CampaignFeatures.Enabled && includeCreative && slot.Placement == PromotionRules.Home ? slot.Promotion.CampaignOffer : null,
+                CampaignFeatures.Enabled && includeCreative && slot.Placement == PromotionRules.Home && slot.Promotion.CampaignOffer != null ? slot.Promotion.StartsOn : null,
+                CampaignFeatures.Enabled && includeCreative && slot.Placement == PromotionRules.Home && slot.Promotion.CampaignOffer != null ? slot.Promotion.EndsOn : null) }
         ).ToListAsync(ct);
         var eligible = visible.Where(x => PromotionRules.CanEnable(x.Category)).ToList();
         return new(
@@ -121,7 +124,7 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
     {
         var creative = await db.Promotions.AsNoTracking()
             .Where(x => x.Id == id && (x.Package == PromotionPackage.Home || x.Package == PromotionPackage.Both))
-            .Select(x => new HomeCreativeDto(x.ShowVisitingCard, x.HomeImage)).SingleOrDefaultAsync(ct);
+            .Select(x => new HomeCreativeDto(x.ShowVisitingCard, x.HomeImage, CampaignFeatures.Enabled ? x.CampaignOffer : null)).SingleOrDefaultAsync(ct);
         if (creative is null) return NotFound();
         return creative;
     }
@@ -138,8 +141,11 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         if ((request.ShowVisitingCard && request.HomeImage is null) ||
             (request.HomeImage is not null && !ValidHomeImage(request.HomeImage)))
             return BadRequest(new { message = "Choose a valid PNG no larger than 900 × 900 and 512 KB." });
+        if (!CampaignFeatures.ValidOffer(request.CampaignOffer))
+            return BadRequest(new { message = "Enter an offer of up to 80 characters, or leave it blank." });
         booking.ShowVisitingCard = request.ShowVisitingCard;
         booking.HomeImage = request.HomeImage;
+        if (CampaignFeatures.Enabled) booking.CampaignOffer = CampaignFeatures.NormalizeOffer(request.CampaignOffer);
         booking.Version = Guid.NewGuid();
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Changed(); }
@@ -208,6 +214,17 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         if (listing is null || !PromotionRules.CanEnable(listing.Category))
             return BadRequest(new { message = "Choose a listing in a category that allows promotions." });
 
+        PromotionPreviewDraft? draft = null;
+        if (request.PreviewDraftId is Guid draftId)
+        {
+            if (!CampaignFeatures.Enabled) return NotFound();
+            if (existing != null || request.Package == PromotionPackage.Featured)
+                return BadRequest(new { message = "A preview can become a new Home or Both booking only." });
+            draft = await db.PromotionPreviewDrafts.SingleOrDefaultAsync(x => x.Id == draftId, ct);
+            if (draft == null || draft.Converted || draft.ContactId != request.ContactId)
+                return Conflict(new { message = "This preview was changed or already booked. Refresh your drafts." });
+        }
+
         var home = request.Package != PromotionPackage.Featured;
         var featured = request.Package != PromotionPackage.Home;
         if (request.SharedHome && !home)
@@ -246,6 +263,19 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         {
             booking.ShowVisitingCard = false;
             booking.HomeImage = null;
+            booking.CampaignOffer = null;
+        }
+        if (draft != null)
+        {
+            booking.ShowVisitingCard = draft.ShowVisitingCard;
+            booking.HomeImage = draft.HomeImage;
+            booking.CampaignOffer = draft.CampaignOffer;
+            // Same EF save/transaction as the proposed booking and its slot rows.
+            // The draft concurrency token prevents converting it more than once.
+            draft.Converted = true;
+            draft.TokenHash = null;
+            draft.ExpiresAtUtc = null;
+            draft.Version = Guid.NewGuid();
         }
         booking.ContactId = listing.Contact.Id;
         booking.BusinessName = listing.Contact.Name;

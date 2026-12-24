@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../promotions/sponsor_creative.dart';
+import '../../promotions/campaign_features.dart';
 import '../admin_common.dart';
 
 class AdminHomeCreativeDialog extends StatefulWidget {
@@ -14,9 +15,11 @@ class AdminHomeCreativeDialog extends StatefulWidget {
     required this.name,
     required this.initial,
     required this.save,
+    this.isDraft = false,
   });
 
   final String name;
+  final bool isDraft;
   final Map<String, dynamic> initial;
   final Future<void> Function(Map<String, dynamic>) save;
 
@@ -28,8 +31,12 @@ class AdminHomeCreativeDialog extends StatefulWidget {
 class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
   late bool _card = widget.initial['showVisitingCard'] == true;
   late Uint8List? _image = decodeSponsorImage(widget.initial['homeImage']);
+  late final _offer = TextEditingController(text: widget.initial['campaignOffer'] as String? ?? '');
   bool _busy = false;
   String? _error;
+
+  @override
+  void dispose() { _offer.dispose(); super.dispose(); }
 
   Future<void> _pick() async {
     setState(() {
@@ -133,6 +140,7 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
       await widget.save({
         'showVisitingCard': _card,
         'homeImage': _image == null ? null : base64Encode(_image!),
+        if (campaignFeaturesEnabled) 'campaignOffer': _offer.text.trim(),
       });
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
@@ -144,7 +152,7 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Home sponsor design'),
+    title: Text(widget.isDraft ? 'Private sponsor draft' : 'Home sponsor design'),
     scrollable: true,
     content: SizedBox(
       width: 340,
@@ -155,9 +163,9 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
           DropdownButton<bool>(
             value: _card,
             isExpanded: true,
-            items: const [
-              DropdownMenuItem(value: false, child: Text('Logo + contact')),
-              DropdownMenuItem(value: true, child: Text('Visiting card')),
+            items: [
+              const DropdownMenuItem(value: false, child: Text('Logo + contact')),
+              DropdownMenuItem(value: true, child: Text(campaignFeaturesEnabled ? 'Visiting card / campaign banner' : 'Visiting card')),
             ],
             onChanged: _busy
                 ? null
@@ -171,6 +179,12 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
             _card
                 ? 'Choose a card image. Residents tap it to see the full card.'
                 : 'Add an optional logo. Contact details come from the listing.',
+          ),
+          if (campaignFeaturesEnabled) TextField(
+            controller: _offer, enabled: !_busy, maxLength: 80,
+            decoration: const InputDecoration(labelText: 'Campaign offer (optional)',
+              hintText: 'e.g. New Year — 20% off', helperText: 'Also appears in Local Deals during a paid booking.'),
+            onChanged: (_) => setState(() {}),
           ),
           Wrap(
             children: [
@@ -204,6 +218,8 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text('Sponsored', style: TextStyle(fontSize: 12)),
+                if (campaignFeaturesEnabled && _offer.text.trim().isNotEmpty)
+                  Text(_offer.text.trim(), style: const TextStyle(fontWeight: FontWeight.w700)),
                 SponsorCreative(
                   name: widget.name,
                   image: _image,
@@ -223,7 +239,7 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
       ),
       FilledButton(
         onPressed: _busy || (_card && _image == null) ? null : _save,
-        child: const Text('Save design'),
+        child: Text(widget.isDraft ? 'Save draft' : 'Save design'),
       ),
     ],
   );

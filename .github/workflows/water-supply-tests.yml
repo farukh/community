@@ -22,6 +22,9 @@ jobs:
         run: |
           dotnet --list-sdks | grep '^10\.'
           dotnet test communityApi.Tests/communityApi.Tests.csproj --configuration Release
+      - name: Verify staging-only campaign lifecycle and paid gating
+        run: |
+          NH_CAMPAIGN_STAGING_TEST=1 dotnet test communityApi.Tests/communityApi.Tests.csproj --configuration Release -p:NeighborHubStaging=true --filter 'FullyQualifiedName~Campaign_drafts_are_private'
       - name: Package guarded snhub API
         run: |
           dotnet publish communityApi/communityApi.csproj -c Release -p:NeighborHubStaging=true -o "$RUNNER_TEMP/snhub-api"
@@ -88,6 +91,8 @@ jobs:
           flutter test
           flutter test --dart-define=NEIGHBORHUB_ENV=staging test/shuttle_tracking_demo_test.dart
           flutter test --dart-define=NEIGHBORHUB_ENV=production test/shuttle_tracking_demo_test.dart
+          flutter test --dart-define=NEIGHBORHUB_ENV=staging test/sponsor_preview_test.dart
+          flutter test --dart-define=NEIGHBORHUB_ENV=production test/sponsor_preview_test.dart
       - name: Package snhub web
         run: |
           flutter build web --release --base-href /web/ --dart-define=NEIGHBORHUB_ENV=staging

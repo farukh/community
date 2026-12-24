@@ -30,6 +30,7 @@ class SponsorCreative extends StatelessWidget {
     this.phone,
     this.whatsApp,
     this.preview = false,
+    this.allowPreviewEnlarge = false,
     this.height = 104,
     this.onCardVisibilityChanged,
     this.onCallTap,
@@ -43,6 +44,7 @@ class SponsorCreative extends StatelessWidget {
   final String? phone;
   final String? whatsApp;
   final bool preview;
+  final bool allowPreviewEnlarge;
   final double height;
   final ValueChanged<bool>? onCardVisibilityChanged;
   final VoidCallback? onCallTap;
@@ -81,10 +83,10 @@ class SponsorCreative extends StatelessWidget {
         height: height,
         width: double.infinity,
         child: Semantics(
-          button: !preview,
+          button: !preview || allowPreviewEnlarge,
           label: 'View visiting card for $name',
           child: InkWell(
-            onTap: preview
+            onTap: preview && !allowPreviewEnlarge
                 ? null
                 : () async {
                     onCardVisibilityChanged?.call(true);
@@ -102,11 +104,11 @@ class SponsorCreative extends StatelessWidget {
                           actions: [
                             if (canCall)
                               TextButton.icon(
-                                onPressed: () => _call(context),
+                                onPressed: preview ? null : () => _call(context),
                                 icon: const Icon(Icons.call_outlined),
                                 label: const Text('Call'),
                               ),
-                            WhatsAppButton(number: whatsApp, onTap: onWhatsAppTap),
+                            if (!preview) WhatsAppButton(number: whatsApp, onTap: onWhatsAppTap),
                             TextButton(
                               onPressed: () => Navigator.pop(context),
                               child: const Text('Close'),

@@ -43,6 +43,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<Contact> Contacts => Set<Contact>();
     public DbSet<ContactCategory> ContactCategories => Set<ContactCategory>();
     public DbSet<Promotion> Promotions => Set<Promotion>();
+    public DbSet<PromotionPreviewDraft> PromotionPreviewDrafts => Set<PromotionPreviewDraft>();
     public DbSet<HomeSponsorDay> HomeSponsorDays => Set<HomeSponsorDay>();
     public DbSet<PromotionSlot> PromotionSlots => Set<PromotionSlot>();
     public DbSet<PromotionPayment> PromotionPayments => Set<PromotionPayment>();
@@ -81,9 +82,19 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<Promotion>(entity =>
         {
             entity.Property(x => x.BusinessName).HasMaxLength(150);
+            entity.Property(x => x.CampaignOffer).HasMaxLength(80);
             entity.Property(x => x.AmountBilled).HasPrecision(12, 2);
             entity.Property(x => x.AmountReceived).HasPrecision(12, 2);
             entity.Property(x => x.Version).IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<PromotionPreviewDraft>(entity =>
+        {
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.CampaignOffer).HasMaxLength(80);
+            entity.Property(x => x.TokenHash).HasMaxLength(64);
+            entity.Property(x => x.Version).IsConcurrencyToken();
+            entity.HasIndex(x => x.TokenHash);
         });
 
         modelBuilder.Entity<HomeSponsorDay>(entity =>

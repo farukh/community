@@ -224,5 +224,34 @@ class PromotionsRepository {
     );
   }
 
+  static const _drafts = '/api/admin/promotion-drafts';
+
+  Future<List<Map<String, dynamic>>> drafts() async =>
+      (await _api.get(_drafts, auth: true) as List).cast<Map<String, dynamic>>();
+
+  Future<Map<String, dynamic>> draft(String id) async =>
+      await _api.get('$_drafts/$id', auth: true) as Map<String, dynamic>;
+
+  Future<void> saveDraft(String? id, Map<String, dynamic> fields) async {
+    if (id == null) {
+      await _api.post(_drafts, auth: true, body: fields);
+    } else {
+      await _api.put('$_drafts/$id', auth: true, body: fields);
+    }
+  }
+
+  Future<Map<String, dynamic>> shareDraft(String id) async =>
+      await _api.post('$_drafts/$id/share', auth: true) as Map<String, dynamic>;
+
+  Future<void> revokeDraft(String id) async =>
+      _api.post('$_drafts/$id/revoke', auth: true);
+
+  Future<void> discardDraft(String id) async =>
+      _api.delete('$_drafts/$id', auth: true);
+
+  Future<Map<String, dynamic>> readPrivatePreview(String token) async =>
+      await _api.post('/api/promotions/private-preview', body: {'token': token})
+          as Map<String, dynamic>;
+
   void dispose() => _api.dispose();
 }

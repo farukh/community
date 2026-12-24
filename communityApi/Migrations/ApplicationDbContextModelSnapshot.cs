@@ -845,6 +845,8 @@ namespace communityApi.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
+                    b.Property<string>("CampaignOffer").HasMaxLength(80).HasColumnType("nvarchar(80)");
+
                     b.Property<bool>("Cancelled")
                         .HasColumnType("bit");
 
@@ -879,6 +881,23 @@ namespace communityApi.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Promotions");
+                });
+
+            modelBuilder.Entity("Community.Api.Models.PromotionPreviewDraft", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uniqueidentifier");
+                    b.Property<string>("CampaignOffer").HasMaxLength(80).HasColumnType("nvarchar(80)");
+                    b.Property<int>("ContactId").HasColumnType("int");
+                    b.Property<bool>("Converted").HasColumnType("bit");
+                    b.Property<DateTimeOffset?>("ExpiresAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<byte[]>("HomeImage").HasColumnType("varbinary(max)");
+                    b.Property<bool>("ShowVisitingCard").HasColumnType("bit");
+                    b.Property<string>("TokenHash").HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<Guid>("Version").IsConcurrencyToken().HasColumnType("uniqueidentifier");
+                    b.HasKey("Id");
+                    b.HasIndex("TokenHash");
+                    b.ToTable("PromotionPreviewDrafts");
                 });
 
             modelBuilder.Entity("Community.Api.Models.PromotionPayment", b =>

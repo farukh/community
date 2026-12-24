@@ -11,6 +11,8 @@ import '../contacts/contacts_screen.dart';
 import '../gym/gym_timing_screen.dart';
 import '../namaztiming/prayer_times_screen.dart';
 import '../promotions/home_sponsor.dart';
+import '../promotions/campaign_features.dart';
+import '../promotions/sponsor_preview_screen.dart';
 import '../shuttle/shuttle_service_screen.dart';
 import '../updates/official_updates_screen.dart';
 import '../water/water_supply_screen.dart';
@@ -20,15 +22,18 @@ class HomeScreen extends StatelessWidget {
   final void Function(int index)? onNavigateToTab;
   final PromotionsRepository? promotionsRepository;
   final bool isActive;
+  final Map<String, dynamic>? previewBusiness;
 
   const HomeScreen({
     super.key,
     this.onNavigateToTab,
     this.promotionsRepository,
     this.isActive = true,
+    this.previewBusiness,
   });
 
   void _open(BuildContext context, Widget page, {int? tab}) {
+    if (previewBusiness != null) return;
     if (tab != null && onNavigateToTab != null) {
       onNavigateToTab!(tab);
       return;
@@ -41,7 +46,8 @@ class HomeScreen extends StatelessWidget {
     final gym = CommunityServicesScope.section(context, 'gym');
     return Scaffold(
       backgroundColor: AppColors.surfaceLight,
-      appBar: buildHeaderTopAppBar(context),
+      appBar: previewBusiness == null ? buildHeaderTopAppBar(context)
+          : AppBar(title: const Text('NeighborHub preview')),
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
@@ -49,7 +55,9 @@ class HomeScreen extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
             children: [
-              DailyUtilitiesTicker(isActive: isActive),
+              if (previewBusiness == null) DailyUtilitiesTicker(isActive: isActive),
+              if (previewBusiness != null) const Card(child: Padding(
+                padding: EdgeInsets.all(12), child: Text('PRIVATE PREVIEW — design only. Not live, paid or reserved. Contact actions disabled.'))),
               Text(
                 'Community Services',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -85,8 +93,9 @@ class HomeScreen extends StatelessWidget {
                 onTap: () =>
                     _open(context, const ContactsScreen(showBackButton: true)),
               ),
-              HomeSponsor(repository: promotionsRepository, isActive: isActive),
-              if (askNeighborHubEnabled) const AskNeighborHubEntry(),
+              HomeSponsor(repository: promotionsRepository, isActive: isActive,
+                previewBusiness: previewBusiness),
+              if (previewBusiness == null && askNeighborHubEnabled) const AskNeighborHubEntry(),
               const SizedBox(height: 12),
               Text(
                 'Daily services',
@@ -152,6 +161,9 @@ class HomeScreen extends StatelessWidget {
                   const OfficialUpdatesScreen(showBackButton: true),
                 ),
               ),
+              if (previewBusiness == null && campaignFeaturesEnabled)
+                TextButton(onPressed: () => _open(context, const SponsorPreviewScreen()),
+                  child: const Text('Open sponsor preview code')),
               for (final section in CommunityServicesScope.custom(context))
                 _ServiceRow(
                   title: section.title,

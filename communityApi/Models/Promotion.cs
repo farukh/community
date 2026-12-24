@@ -12,6 +12,7 @@ public sealed class Promotion
     public bool SharedHome { get; set; }
     public bool ShowVisitingCard { get; set; }
     public byte[]? HomeImage { get; set; }
+    public string? CampaignOffer { get; set; }
     public DateOnly StartsOn { get; set; }
     public DateOnly EndsOn { get; set; }
     public decimal AmountBilled { get; set; }
