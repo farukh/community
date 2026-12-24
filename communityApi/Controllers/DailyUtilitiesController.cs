@@ -67,7 +67,7 @@ public sealed class DailyUtilitiesController(ApplicationDbContext db) : Controll
     [Authorize(Roles = "Admin"), HttpPost("admin/{key}/allow-automatic")]
     public async Task<IActionResult> AllowAutomatic(string key, CancellationToken ct)
     {
-#if NEIGHBORHUB_STAGING
+#if NEIGHBORHUB_STAGING && !NEIGHBORHUB_PRODUCTION
         if (!Keys.Contains(key)) return NotFound();
         var row = await db.DailyUtilityReadings.FindAsync([key], ct);
         if (row is null) return NotFound();

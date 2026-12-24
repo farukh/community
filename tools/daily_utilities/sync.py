@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlparse, urlencode
 PKT = dt.timezone(dt.timedelta(hours=5))
 OGRA = "OGRA (official publication)"
 PMD = "PMD (official station reading)"
-OGRA_HOSTS = {"price.ogra.org.pk", "www.ogra.org.pk", "ogra.org.pk"}
+OGRA_HOSTS = {"price.ogra.org.pk"}
 POLLEN_URL = "https://rnd.pmd.gov.pk/new/index.php"
 
 
@@ -85,7 +85,13 @@ def parse_fuel(text, url, today):
     if not header:
         return []
     date = dt.datetime.strptime(header[2].strip(), "%d-%b-%y").date()
-    if date != today:
+    # Daily pricing is the current official mechanism. Without an explicit end date,
+    # expiry is the effective day, not an invented range or rolling extension.
+    ends=re.findall(r"\bValid\s+through\s+(\d{1,2}-[A-Za-z]{3}-\d{2})\b",text,re.I)
+    if len(ends)>1:
+        return []
+    end=dt.datetime.strptime(ends[0], "%d-%b-%y").date() if ends else date
+    if not date <= today <= end or (end-date).days>31:
         return []
     rows = []
     for key, label in [("petrol_ex_depot", r"Petrol\s*\(MS\)"), ("hsd_ex_depot", r"Diesel\s*\(HSD\)")]:
@@ -95,7 +101,7 @@ def parse_fuel(text, url, today):
         old, new, change = (Decimal(x.replace(",", "")) for x in match[0])
         if new-old != change:
             return []
-        rows.append(reading(key, str(new), date, date, OGRA, url))
+        rows.append(reading(key, str(new), date, end, OGRA, url))
     return rows
 
 
@@ -142,11 +148,8 @@ def trusted_links(html, base):
         p=urlparse(url)
         if p.scheme!="https" or p.hostname not in OGRA_HOSTS or p.username:
             continue
-        if p.hostname=="price.ogra.org.pk":
-            # Public price publications only; exclude unrelated district/pump PDFs and Platts.
-            if not re.fullmatch(r"/(?:publication|price|prices|document)/\d+/download",p.path):
-                continue
-        elif not re.fullmatch(r"/(?:index\.php/)?download/\d+",p.path):
+        # Public price publications only; exclude unrelated district/pump PDFs and Platts.
+        if not re.fullmatch(r"/(?:publication|price|prices|document)/\d+/download",p.path):
             continue
         if url not in result:
             result.append(url)
@@ -156,9 +159,10 @@ def trusted_links(html, base):
 def collect(today):
     first=today.replace(day=1)
     portals=[
-        ("fuel portal", "https://price.ogra.org.pk/?"+urlencode({"date_from":first.isoformat(),"date_to":today.isoformat()}), parse_fuel),
-        ("fuel notices", "https://www.ogra.org.pk/index.php/press-releases-2", parse_fuel),
-        ("LPG consumer notices", "https://www.ogra.org.pk/index.php/lpg-notified-prices", parse_lpg),
+        ("official price portal", "https://price.ogra.org.pk/?"+urlencode({"date_from":first.isoformat(),"date_to":today.isoformat()}),
+         lambda text,url,day: parse_fuel(text,url,day) + parse_lpg(text,url,day)),
+        # OGRA legacy press/LPG URLs are not active sources: their page metadata says independent information.
+        # Re-enable only after verifying actual authoritative publication and reviewing the allowlist.
     ]
     candidates=[]
     for label, url, parser in portals:

@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.Mvc;
 using Community.Api.Controllers;
 using Community.Api.Data;
 using Microsoft.Data.Sqlite;
@@ -22,6 +24,16 @@ public class DailyUtilitiesImportTests
         Assert.False(DailyUtilitiesImportController.ValidOfficialEntry(e,Today.AddDays(1)));
         Assert.False(DailyUtilitiesImportController.ValidOfficialEntry(e with { Key="lpg_consumer_kg" },Today));
         Assert.False(DailyUtilitiesImportController.ValidOfficialEntry(e with { Key="pollen_islamabad" },Today));
+    }
+
+    [Fact]
+    public async Task Unguarded_or_production_import_is_not_found_even_with_configured_token()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
+            ["DailyUtilityImport:Token"] = new string('x', 64) }).Build();
+        var controller = new DailyUtilitiesImportController(null!, config);
+        Assert.IsType<NotFoundResult>(await controller.Import(new([Fuel()],false), default));
+        Assert.IsType<NotFoundResult>(await new DailyUtilitiesController(null!).AllowAutomatic("petrol_ex_depot", default));
     }
 
     [Fact]

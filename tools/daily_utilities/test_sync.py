@@ -3,7 +3,7 @@ import unittest
 from sync import parse_fuel, parse_lpg, parse_pollen, trusted_links
 
 TODAY=dt.date(2026,12,24)
-URL="https://www.ogra.org.pk/index.php/download/1?lang=en"
+URL="https://price.ogra.org.pk/publication/1/download"
 FUEL="""PRESS RELEASE
 the December 23, 2026
 the revised ex-depot prices of petroleum products (Rs./litre) are as follows:
@@ -26,6 +26,8 @@ class Parsers(unittest.TestCase):
         data=parse_fuel(FUEL,URL,TODAY)
         self.assertEqual([303,314],[r["reading"]["value"] for r in data])
         self.assertEqual([],parse_fuel(FUEL,URL,TODAY+dt.timedelta(days=1)))
+        extended=parse_fuel(FUEL+"\nValid through 26-Dec-26\n",URL,TODAY+dt.timedelta(days=1))
+        self.assertEqual("2026-12-26",extended[0]["reading"]["validThrough"])
         self.assertEqual([],parse_fuel(FUEL.replace("314.00 1.00","314.00 2.00"),URL,TODAY))
 
     def test_lpg_consumer_not_producer(self):
@@ -45,7 +47,7 @@ class Parsers(unittest.TestCase):
     def test_disclaimer_and_bad_domain(self):
         with self.assertRaises(ValueError):
             trusted_links('<meta content="Independent informational website">',URL)
-        self.assertEqual([URL],trusted_links('<a href="'+URL+'">official</a><a href="https://ogra.org.pk.evil/download/1">bad</a>',URL))
+        self.assertEqual([URL],trusted_links('<a href="'+URL+'">official</a><a href="https://ogra.org.pk.evil/download/1">bad</a><a href="https://www.ogra.org.pk/index.php/download/1">unverified legacy</a>',URL))
 
 
 if __name__=="__main__":

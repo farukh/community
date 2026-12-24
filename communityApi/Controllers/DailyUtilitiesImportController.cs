@@ -29,16 +29,11 @@ public sealed class DailyUtilitiesImportController(ApplicationDbContext db, ICon
             return x.SourceName == Pmd && url.Host == "rnd.pmd.gov.pk" &&
                 url.AbsolutePath == "/new/index.php" && x.Station == "H-8, Islamabad" &&
                 x.EffectiveOn == today && x.ValidThrough == today;
-        if (x.SourceName != OgRa || url.Host is not ("price.ogra.org.pk" or "www.ogra.org.pk" or "ogra.org.pk"))
+        if (x.SourceName != OgRa || url.Host != "price.ogra.org.pk")
             return false;
-        if (url.Host == "price.ogra.org.pk")
-        {
-            if (!url.AbsolutePath.EndsWith("/download", StringComparison.Ordinal)) return false;
-        }
-        else if (!url.AbsolutePath.StartsWith("/download/", StringComparison.Ordinal) &&
-                 !url.AbsolutePath.StartsWith("/index.php/download/", StringComparison.Ordinal)) return false;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(url.AbsolutePath, @"^/(publication|price|prices|document)/\d+/download$")) return false;
 
-        if (entry.Key.EndsWith("_ex_depot")) return x.EffectiveOn == today && x.ValidThrough == today;
+        if (entry.Key.EndsWith("_ex_depot")) return x.EffectiveOn <= today && x.ValidThrough >= today; // Parser requires an explicit end date for a multi-day period.
         return x.EffectiveOn == new DateOnly(today.Year, today.Month, 1) &&
             x.ValidThrough == new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
     }
@@ -92,7 +87,7 @@ public sealed class DailyUtilitiesImportController(ApplicationDbContext db, ICon
     [AllowAnonymous, HttpPost]
     public async Task<IActionResult> Import(Batch batch, CancellationToken ct)
     {
-#if NEIGHBORHUB_STAGING
+#if NEIGHBORHUB_STAGING && !NEIGHBORHUB_PRODUCTION
         var expected = configuration["DailyUtilityImport:Token"];
         var provided = Request.Headers["X-Daily-Utilities-Token"].ToString();
         if (string.IsNullOrWhiteSpace(expected) || expected.Length < 32) return NotFound();
