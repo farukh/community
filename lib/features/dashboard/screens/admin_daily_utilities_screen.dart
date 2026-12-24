@@ -35,7 +35,7 @@ class _AdminDailyUtilitiesScreenState extends State<AdminDailyUtilitiesScreen> {
   Future<void> _allowAutomatic(String key) async {
     final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('Allow automatic updates?'),
-      content: const Text('Your current reading stays unchanged until the next verified government-source update. Saving a manual reading again restores the override.'),
+      content: const Text('Your current reading stays unchanged until the next verified source update. Saving a manual reading again restores the override.'),
       actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Allow'))],
     ));
@@ -58,8 +58,8 @@ class _AdminDailyUtilitiesScreenState extends State<AdminDailyUtilitiesScreen> {
       Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 700),
       child: ListView(padding: const EdgeInsets.all(16), children: [
         const AdminHeaderCard(icon: Icons.local_gas_station_outlined, title: 'Daily rates & readings',
-          subtitle: 'Enter verified rates from official notices. LPG must be a consumer rate, not producer price. Pollen must be an Islamabad station reading. Expired or hidden records never appear on Home.'),
-        for (final key in dailyUtilityLabels.keys)
+          subtitle: 'Enter verified rates from the stated source. PSO entries exclude freight and are not government prices. LPG must be a consumer rate, not producer price. Pollen must be an Islamabad station reading. Expired or hidden records never appear on Home.'),
+        for (final key in dailyUtilityLabels.keys.where((key) => !key.endsWith('_pso_listed') || const String.fromEnvironment('NEIGHBORHUB_ENV') == 'staging'))
           Card(child: Column(mainAxisSize: MainAxisSize.min, children: [
             ListTile(title: Text('${dailyUtilityLabels[key]} • ${dailyUtilityUnits[key]}'),
             subtitle: Text(_readings[key] == null ? 'Not configured' :
@@ -91,6 +91,7 @@ class _ReadingEditorState extends State<_ReadingEditor> {
   late bool _visible;
   bool _saving = false;
   bool get _pollen => widget.readingKey == 'pollen_islamabad';
+  bool get _pso => widget.readingKey.endsWith('_pso_listed');
   @override
   void initState() {
     super.initState();
@@ -99,8 +100,8 @@ class _ReadingEditorState extends State<_ReadingEditor> {
     _value = TextEditingController(text: row?.value.toString() ?? '');
     _effective = TextEditingController(text: row?.effectiveOn ?? now);
     _through = TextEditingController(text: row?.validThrough ?? now);
-    _source = TextEditingController(text: row?.sourceName ?? '');
-    _url = TextEditingController(text: row?.sourceUrl ?? '');
+    _source = TextEditingController(text: row?.sourceName ?? (_pso ? 'PSO (published rates excluding freight)' : ''));
+    _url = TextEditingController(text: row?.sourceUrl ?? (_pso ? 'https://psopk.com/en/fuels/fuel-prices' : ''));
     _station = TextEditingController(text: row?.station ?? '');
     _visible = row?.visible ?? false;
   }

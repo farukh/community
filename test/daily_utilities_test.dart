@@ -43,6 +43,27 @@ void main() {
     repo.dispose();
   });
 
+  testWidgets('PSO supplier reading is explicitly labeled and not a government quote', (tester) async {
+    final day = pakistanDay(DateTime.now());
+    final repo = _StubUtilities([
+      DailyReading(key: 'petrol_pso_listed', value: 303, effectiveOn: day,
+        validThrough: day, sourceName: 'PSO (published rates excluding freight)',
+        sourceUrl: 'https://psopk.com/en/fuels/fuel-prices', station: null,
+        verifiedAtUtc: DateTime.now().toUtc().toIso8601String(), visible: true),
+    ]);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: DailyUtilitiesTicker(repository: repo))));
+    await tester.pump();
+    expect(find.text('PSO Petrol: '), findsOneWidget);
+    expect(find.text('303 Rs/L'), findsOneWidget);
+    await tester.tap(find.text('303 Rs/L'));
+    await tester.pumpAndSettle();
+    expect(find.text('Source: PSO (published rates excluding freight)'), findsOneWidget);
+    expect(find.textContaining('Not a government cap'), findsOneWidget);
+    expect(find.text('Ex-depot rate, not a local pump quote.'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.dispose();
+  });
+
   testWidgets('ticker scrolls gently, pauses and respects reduced motion', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 600);

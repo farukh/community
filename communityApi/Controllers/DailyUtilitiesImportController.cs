@@ -26,9 +26,14 @@ public sealed class DailyUtilitiesImportController(ApplicationDbContext db, ICon
             url.Scheme != "https" || !url.IsDefaultPort || !string.IsNullOrEmpty(url.UserInfo))
             return false;
         if (entry.Key == "pollen_islamabad")
-            return x.SourceName == Pmd && url.Host == "rnd.pmd.gov.pk" &&
-                url.AbsolutePath == "/new/index.php" && x.Station == "H-8, Islamabad" &&
+            return x.SourceName == Pmd &&
+                ((url.Host == "rnd.pmd.gov.pk" && url.AbsolutePath == "/new/index.php") ||
+                 (url.Host == "weather.gov.pk" && url.AbsolutePath == "/rnd/pollen-data")) &&
+                x.Station == "H-8, Islamabad" &&
                 x.EffectiveOn == today && x.ValidThrough == today;
+        if (DailyUtilitiesController.EquivalentGovernmentKey(entry.Key) != null)
+            return x.SourceName == DailyUtilitiesController.PsoSourceName &&
+                x.SourceUrl == DailyUtilitiesController.PsoSourceUrl && x.EffectiveOn == today && x.ValidThrough == today;
         if (x.SourceName != OgRa || url.Host != "price.ogra.org.pk")
             return false;
         if (!System.Text.RegularExpressions.Regex.IsMatch(url.AbsolutePath, @"^/(publication|price|prices|document)/\d+/download$")) return false;
@@ -43,7 +48,7 @@ public sealed class DailyUtilitiesImportController(ApplicationDbContext db, ICon
         DateTime utc, CancellationToken ct)
     {
         var today = DailyUtilitiesController.PakistanDate(utc);
-        if (batch.Entries is null || batch.Entries.Length > 5 ||
+        if (batch.Entries is null || batch.Entries.Length > DailyUtilitiesController.Keys.Length ||
             batch.Entries.Any(e => !ValidOfficialEntry(e, today)) ||
             batch.Entries.Select(e => e.Key).Distinct().Count() != batch.Entries.Length)
             throw new ArgumentException("Unverified, duplicate or stale reading.");
@@ -51,6 +56,10 @@ public sealed class DailyUtilitiesImportController(ApplicationDbContext db, ICon
         var result = new Dictionary<string,string>();
         foreach (var entry in batch.Entries.OrderBy(e=>e.Key))
         {
+            var equivalent = DailyUtilitiesController.EquivalentGovernmentKey(entry.Key);
+            if (equivalent != null && await database.DailyUtilityReadings.AnyAsync(x => x.Key == equivalent &&
+                x.EffectiveOn <= today && x.ValidThrough >= today, ct))
+            { result[entry.Key] = "government-reading-preferred"; continue; }
             var row = await database.DailyUtilityReadings.FindAsync([entry.Key], ct);
             var x = entry.Reading;
             // A hidden manual reading is also an override until its expiry.
@@ -94,6 +103,10 @@ public sealed class DailyUtilitiesImportController(ApplicationDbContext db, ICon
         if (provided.Length > 512 || !CryptographicOperations.FixedTimeEquals(
             SHA256.HashData(Encoding.UTF8.GetBytes(expected)),
             SHA256.HashData(Encoding.UTF8.GetBytes(provided)))) return Unauthorized();
+        if (!batch.DryRun && batch.Entries?.Any(x => x != null &&
+                DailyUtilitiesController.EquivalentGovernmentKey(x.Key) != null) == true &&
+            !configuration.GetValue<bool>("DailyUtilityImport:AllowPsoPublishedPrices"))
+            return StatusCode(StatusCodes.Status403Forbidden);
         try { return Ok(await ApplyAsync(db, batch, DateTime.UtcNow, ct)); }
         catch (ArgumentException) { return BadRequest(new { message = "Unverified, duplicate or stale reading." }); }
 #else

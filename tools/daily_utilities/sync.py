@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import urllib.request
+import urllib.robotparser
 from urllib.parse import urljoin, urlparse, urlencode
 
 PKT = dt.timezone(dt.timedelta(hours=5))
@@ -16,6 +17,11 @@ OGRA = "OGRA (official publication)"
 PMD = "PMD (official station reading)"
 OGRA_HOSTS = {"price.ogra.org.pk"}
 POLLEN_URL = "https://rnd.pmd.gov.pk/new/index.php"
+PMD_NEW_URL = "https://weather.gov.pk/rnd/pollen-data"
+PSO_URL = "https://psopk.com/en/fuels/fuel-prices"
+PSO = "PSO (published rates excluding freight)"
+USER_AGENT = "NeighborHub public data feasibility check"
+POLLEN_TYPES = {"Acacia", "Alternaria", "Cannabis", "Dandelion", "Eucalyptus", "Grasses", "Paper Mulberry", "Pines"}
 
 
 class Page(HTMLParser):
@@ -59,7 +65,7 @@ def fetch(url, hosts):
     parsed = urlparse(url)
     if parsed.scheme != "https" or parsed.hostname not in hosts or parsed.port not in (None, 443) or parsed.username:
         raise ValueError("URL is outside approved source")
-    request = urllib.request.Request(url, headers={"User-Agent": "NeighborHub official-publication checker/1.0"})
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.build_opener(NoRedirect()).open(request, timeout=18) as response:
         data = response.read(5_000_001)
         if len(data) > 5_000_000:
@@ -137,6 +143,114 @@ def parse_pollen(html,today):
     return [reading("pollen_islamabad",rows[0][1],today,today,PMD,POLLEN_URL,"H-8, Islamabad")]
 
 
+
+def robots_allowed(url):
+    """Use robots rules for this low-frequency public data check; deny on uncertainty."""
+    p=urlparse(url)
+    robot_url=f"https://{p.hostname}/robots.txt"
+    rules=fetch(robot_url,{p.hostname}).decode("utf-8")
+    robot=urllib.robotparser.RobotFileParser()
+    robot.parse(rules.splitlines())
+    if not re.search(r"(?im)^User-agent:",rules):
+        return False
+    return robot.can_fetch(USER_AGENT,url)
+
+
+def parse_english_date(text):
+    for fmt in ("%B %d, %Y","%b %d, %Y"):
+        try:
+            return dt.datetime.strptime(text,fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def parse_pso_fuel(html,today):
+    """Read the dated POL price table, not undated/other-city headline cards."""
+    html=re.sub(r"<!--.*?-->|<script\b[^>]*>.*?</script>","",html,flags=re.S|re.I)
+    anchors=list(re.finditer(r"""<a\b[^>]*\bclass\s*=\s*["'][^"']*\buk-accordion-title\b[^"']*["'][^>]*>.*?</a>""",html,re.I|re.S))
+    results=[]
+    for index,m in enumerate(anchors):
+        header=" ".join(" ".join(Page(m[0]).data).split())
+        d=re.fullmatch(r"Effective\s+From:\s*([A-Za-z]+ \d{1,2}, \d{4})",header,re.I)
+        if not d or parse_english_date(d[1])!=today:
+            continue
+        body=Page(html[m.end():anchors[index+1].start() if index+1<len(anchors) else len(html)])
+        labels={"PREMIER EURO 5":"petrol_pso_listed","HI-CETANE DIESEL EURO 5":"hsd_pso_listed"}
+        found=[r for r in body.rows if r and " ".join(r[0].split()).upper() in labels]
+        if not found:
+            continue  # Other dated products are not the POL table.
+        if len(found)!=2 or len({" ".join(r[0].split()).upper() for r in found})!=2:
+            return []
+        if not any(len(r)==2 and r[0].lower()=="product name" and re.fullmatch(r"Rs\.?\s*/\s*Litre",r[1],re.I) for r in body.rows):
+            return []
+        if not re.search(r"Prices are exclusive of applicable freight charges", " ".join(" ".join(body.data).split()),re.I):
+            return []
+        values={}
+        for r in found:
+            if len(r)!=2:
+                return []
+            v=re.fullmatch(r"Rs\.?\s*([\d,]+(?:\.\d{1,2})?)\s*/\s*Ltr",r[1],re.I)
+            if not v:
+                return []
+            values[labels[" ".join(r[0].split()).upper()]]=v[1]
+        results.append(values)
+    if not results or any(x!=results[0] for x in results[1:]):
+        return []
+    return [reading(k,v,today,today,PSO,PSO_URL) for k,v in results[0].items()]
+
+
+def parse_pso_lpg_observation(html,today):
+    """Undated city-specific LPG card: diagnose only, never a current candidate."""
+    class LPGCard(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.prices=[]
+        def handle_starttag(self,tag,attrs):
+            attrs=dict(attrs)
+            if tag=="p" and "lpg-unit-price" in attrs.get("class","").split():
+                prices=json.loads(attrs.get("data-prices","{}"))
+                if isinstance(prices,dict) and "rawalpindi" in prices:
+                    self.prices.append(Decimal(str(prices["rawalpindi"])))
+    if not re.search(r"LPG\s*\(Liquid Petroleum Gas\)",html,re.I) or not re.search(r"Rs\.\s*[\d,.]+/KG",html,re.I):
+        return None
+    doc=LPGCard()
+    doc.feed(html)
+    if not doc.prices or len(set(doc.prices))!=1 or not (0<doc.prices[0]<=1000000):
+        return None
+    return {"source":"PSO supplier listing","city":"Rawalpindi","value":str(doc.prices[0]),
+            "unit":"Rs/kg","observedOn":today.isoformat(),"effectiveOn":None,
+            "status":"undated; diagnostic only; no publication"}
+
+
+def parse_pmd_new(html,today):
+    """Parse PMD's server-rendered literal rows, never execute JavaScript.
+    PMD documents H-8 airborne concentration in grains/m³:
+    https://weather.gov.pk/rnd/page/80/pollen-reports
+    """
+    date=re.findall(r"""<div\b[^>]*\bid=["']lastUpdated["'][^>]*>\s*Last Updated:\s*([A-Za-z]+ \d{1,2}, \d{4})\s*</div>""",html,re.I)
+    if len(date)!=1 or dt.datetime.strptime(date[0],"%B %d, %Y").date()!=today:
+        return []
+    # Restrict to initial data block, not JS rendering code or AJAX/month history.
+    blocks=re.findall(r"const\s+initialRows\s*=\s*\(function\(\)\s*\{\s*const\s+rows\s*=\s*\[\s*\]\s*;\s*(.*?)\s*return\s+rows\s*;\s*\}\)\(\)\s*;",html,re.S)
+    if len(blocks)!=1 or not re.search(r"Islamabad\s+Pollen\s+Count\s*\(Last\s+24\s+Hours\)",html,re.I):
+        # The actual header sometimes has a markup tag around (Last 24 Hours).
+        visible=" ".join(Page(re.sub(r"<script\b[^>]*>.*?</script>","",html,flags=re.I|re.S)).data)
+        if len(blocks)!=1 or not re.search(r"Islamabad\s+Pollen\s+Count\s*\(Last\s+24\s+Hours\)",visible,re.I):
+            return []
+    # Exact literal schema, no dynamic expression and no H-8 null coercion.
+    row_re=re.compile(r'''rows\.push\(\s*\{\s*type:\s*"([^"]+)",\s*'H-8':\s*"(\d+)",\s*'E-8':\s*(?:null|"\d+"),\s*'G-6':\s*(?:null|"\d+"),\s*'F-10':\s*(?:null|"\d+"),\s*category:\s*"(?:Absent|Low|Moderate|High|Very High)"\s*\}\s*\)\s*;''',re.S)
+    rows=row_re.findall(blocks[0])
+    if row_re.sub("",blocks[0]).strip() or len(rows)!=len(POLLEN_TYPES) or {r[0] for r in rows}!=POLLEN_TYPES:
+        return []
+    numbers=[int(r[1]) for r in rows]
+    # The source UI hides stations when no nonzero measurements are present;
+    # an all-zero hidden station is ambiguous, not an authoritative zero.
+    if not any(numbers):
+        return []
+    return [reading("pollen_islamabad",str(sum(numbers)),today,today,PMD,PMD_NEW_URL,"H-8, Islamabad")]
+
+
 def trusted_links(html, base):
     lowered=html.lower()
     if any(x in lowered for x in ["independent informational website", "not affiliated", "unofficial website"]):
@@ -165,6 +279,17 @@ def collect(today):
         # Re-enable only after verifying actual authoritative publication and reviewing the allowlist.
     ]
     candidates=[]
+    # Primary supplier facts for petrol/diesel, with separate source/keys from OGRA.
+    try:
+        if not robots_allowed(PSO_URL):
+            raise ValueError("PSO robots rules do not permit this page")
+        pso_html=fetch(PSO_URL,{"psopk.com"}).decode("utf-8",errors="replace")
+        candidates.extend(parse_pso_fuel(pso_html,today))
+        lpg=parse_pso_lpg_observation(pso_html,today)
+        if lpg:
+            print("PSO LPG diagnostic:",json.dumps(lpg))
+    except (ValueError,OSError,ArithmeticError) as exc:
+        print(f"PSO: unavailable or unverified ({type(exc).__name__})")
     for label, url, parser in portals:
         try:
             html=fetch(url,OGRA_HOSTS).decode("utf-8",errors="replace")
@@ -182,8 +307,10 @@ def collect(today):
         except (ValueError,OSError) as exc:
             print(f"{label}: unavailable or unverified ({type(exc).__name__})")
     try:
-        candidates.extend(parse_pollen(fetch(POLLEN_URL,{"rnd.pmd.gov.pk"}).decode("utf-8",errors="replace"),today))
-    except (ValueError,OSError) as exc:
+        if not robots_allowed(PMD_NEW_URL):
+            raise ValueError("PMD robots rules do not permit this page")
+        candidates.extend(parse_pmd_new(fetch(PMD_NEW_URL,{"weather.gov.pk"}).decode("utf-8",errors="replace"),today))
+    except (ValueError,OSError,ArithmeticError) as exc:
         print(f"PMD pollen: unavailable or unverified ({type(exc).__name__})")
     # If multiple dated official documents disagree, do not choose a winner arbitrarily.
     output=[]
@@ -196,9 +323,13 @@ def collect(today):
             print(f"{key}: conflicting official data; no update")
     # Never publish half a fuel pair or half an LPG pair.
     keys={x["key"] for x in output}
-    for pair in ({"petrol_ex_depot","hsd_ex_depot"},{"lpg_consumer_kg","lpg_consumer_cylinder"}):
+    for pair in ({"petrol_ex_depot","hsd_ex_depot"},{"petrol_pso_listed","hsd_pso_listed"},{"lpg_consumer_kg","lpg_consumer_cylinder"}):
         if len(keys & pair)==1:
             output=[x for x in output if x["key"] not in pair]
+    # If an OGRA pair is available, prefer it; a differing PSO pair is a
+    # distinct supplier observation and cannot be silently used as OGRA.
+    if {"petrol_ex_depot","hsd_ex_depot"}.issubset({x["key"] for x in output}):
+        output=[x for x in output if not x["key"].endswith("_pso_listed")]
     print("Verified candidates:", ", ".join(x["key"] for x in output) or "none; existing data untouched")
     return output
 
@@ -215,6 +346,12 @@ def main():
     if not args.send:
         print(json.dumps(entries,ensure_ascii=False,indent=2))
         return
+    if args.apply and os.environ.get("PSO_PUBLICATION_APPROVED","").lower()!="true":
+        if any(x["key"].endswith("_pso_listed") for x in entries):
+            print("PSO publication not enabled; no supplier-price write")
+            entries=[x for x in entries if not x["key"].endswith("_pso_listed")]
+        if not entries:
+            return
     token=os.environ.get("DAILY_UTILITY_IMPORT_TOKEN","")
     if len(token)<32:
         raise SystemExit("Staging importer token not configured; no write")

@@ -49,6 +49,7 @@ jobs:
       - name: Check official sources; write only when separately enabled
         env:
           DAILY_UTILITY_IMPORT_TOKEN: ${{ secrets.SNHUB_DAILY_UTILITY_IMPORT_TOKEN }}
+          PSO_PUBLICATION_APPROVED: ${{ vars.SNHUB_PSO_PUBLICATION_APPROVED }}
           ENABLE_SCHEDULED_SYNC: ${{ vars.SNHUB_DAILY_UTILITY_IMPORT_ENABLED }}
           APPLY_MANUAL: ${{ inputs.apply_to_snhub }}
           EVENT: ${{ github.event_name }}
