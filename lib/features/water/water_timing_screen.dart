@@ -342,7 +342,7 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Water plant timing',
+                          'Water Filtration',
                           style: TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.w800,
@@ -351,7 +351,7 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'Weekly filtration plant schedule for the community.',
+                          'Plant hours and latest water quality readings.',
                           style: TextStyle(
                             color: AppColors.textMuted,
                             fontSize: 14,
@@ -372,9 +372,9 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
                                     todayTimeText: todayTimeText,
                                   ),
                                   const SizedBox(height: 20),
-                                  _supportSection(),
+                                  FiltrationReadingsCard(isActive: widget.isActive),
                                   const SizedBox(height: 16),
-                                  const FiltrationReadingsCard(),
+                                  _supportSection(),
                                 ],
                               ),
                             ),
@@ -397,12 +397,12 @@ class _WaterTimingScreenState extends State<WaterTimingScreen> {
                           todayIsOpen: todayIsOpen,
                           todayTimeText: todayTimeText,
                         ),
+                        const SizedBox(height: 16),
+                        FiltrationReadingsCard(isActive: widget.isActive),
                         const SizedBox(height: 24),
                         _scheduleSection(),
                         const SizedBox(height: 20),
                         _supportSection(),
-                                  const SizedBox(height: 16),
-                                  const FiltrationReadingsCard(),
                         const SizedBox(height: 30),
                       ],
                     ),
