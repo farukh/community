@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../data/repositories/promotions_repository.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/constants/app_strings.dart';
 import '../../core/responsive/layout_breakpoints.dart';
 import '../assistant/assistant_screen.dart';
 import '../community_services/community_services_scope.dart';
@@ -84,7 +83,7 @@ class WebHomePage extends StatelessWidget {
     final services = [
       _ServiceTile(
         'Water Filtration',
-        'Filtration plant hours',
+        'Plant hours & water test readings',
         Icons.water_outlined,
         AppColors.waterDarkGreen,
         () => _shortcut(
@@ -144,19 +143,11 @@ class WebHomePage extends StatelessWidget {
     final maxWidth = LayoutBreakpoints.contentMaxWidth(context);
     final width = LayoutBreakpoints.widthOf(context);
     final pad = LayoutBreakpoints.pagePadding(width);
-    final isCompact = width < 600;
 
     return ColoredBox(
       color: AppColors.surfaceLight,
       child: CustomScrollView(
         slivers: [
-          SliverToBoxAdapter(
-            child: _HeroBanner(
-              maxWidth: maxWidth,
-              pad: pad,
-              compact: isCompact,
-            ),
-          ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(pad, 16, pad, 32),
             sliver: SliverToBoxAdapter(
@@ -166,6 +157,7 @@ class WebHomePage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      DailyUtilitiesTicker(isActive: isActive),
                       const Text(
                         'Community services',
                         style: TextStyle(
@@ -181,7 +173,6 @@ class WebHomePage extends StatelessWidget {
                         repository: promotionsRepository,
                         isActive: isActive,
                       ),
-                      DailyUtilitiesTicker(isActive: isActive),
                       if (askNeighborHubEnabled) const AskNeighborHubEntry(),
                       _ServiceRows(tiles: services, maxColumns: 3),
                     ],
@@ -191,62 +182,6 @@ class WebHomePage extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _HeroBanner extends StatelessWidget {
-  const _HeroBanner({
-    required this.maxWidth,
-    required this.pad,
-    required this.compact,
-  });
-
-  final double maxWidth;
-  final double pad;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF4C1D95), AppColors.brandMagenta],
-        ),
-      ),
-      padding: EdgeInsets.symmetric(
-        horizontal: pad,
-        vertical: compact ? 14 : 26,
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: SizedBox(
-            width: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppStrings.appName,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: compact ? 24 : 34,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                const Text(
-                  AppStrings.appTagline,
-                  style: TextStyle(color: Colors.white, fontSize: 14),
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
