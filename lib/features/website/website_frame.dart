@@ -65,7 +65,7 @@ class WebsiteHeader extends StatelessWidget {
                   child: Padding(
                     padding: EdgeInsets.symmetric(
                       horizontal: compact ? 16 : 24,
-                      vertical: 12,
+                      vertical: compact ? 5 : 10,
                     ),
                     child: compact
                         ? _CompactHeader(
@@ -152,9 +152,12 @@ class _CompactHeader extends StatelessWidget {
         Expanded(
           child: InkWell(
             onTap: () => onTab(0),
-            child: Image.asset(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Image.asset(
               AppAssets.hubLogo,
-              height: 36,
+              height: 40,
+              width: 205,
               alignment: Alignment.centerLeft,
               fit: BoxFit.contain,
               errorBuilder: (_, _, _) => const Text(
@@ -163,6 +166,7 @@ class _CompactHeader extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                   color: AppColors.primaryPurple,
                 ),
+              ),
               ),
             ),
           ),
