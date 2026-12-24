@@ -81,6 +81,42 @@ class _DailyUtilitiesTickerState extends State<DailyUtilitiesTicker> with Widget
   late final DailyUtilitiesRepository _repository;
   List<DailyReading> _readings = [];
   Timer? _timer;
+  Timer? _motionTimer;
+  final ScrollController _scroll = ScrollController();
+  bool _paused = false;
+  bool _reverse = false;
+  bool _foreground = true;
+  bool _autoMoving = false;
+
+  bool get _canMove => mounted && widget.isActive && _foreground &&
+      !_paused && !MediaQuery.disableAnimationsOf(context) &&
+      !MediaQuery.accessibleNavigationOf(context);
+
+  void _stopMotion() {
+    if (_scroll.hasClients && _autoMoving) {
+      _scroll.jumpTo(_scroll.offset);
+    }
+  }
+
+  Future<void> _move() async {
+    if (!_canMove || !_scroll.hasClients || _autoMoving ||
+        _scroll.position.isScrollingNotifier.value) return;
+    final max = _scroll.position.maxScrollExtent;
+    if (max <= 1) return;
+    final from = _scroll.offset;
+    if (from >= max - 1) _reverse = true;
+    if (from <= 1) _reverse = false;
+    final target = _reverse ? 0.0 : max;
+    final ms = ((target - from).abs() / 28 * 1000).round();
+    if (ms <= 0) return;
+    _autoMoving = true;
+    try {
+      await _scroll.animateTo(target, duration: Duration(milliseconds: ms),
+          curve: Curves.linear);
+    } finally {
+      _autoMoving = false;
+    }
+  }
   bool _loading = false;
   int _ticks = 0;
   @override
@@ -89,6 +125,7 @@ class _DailyUtilitiesTickerState extends State<DailyUtilitiesTicker> with Widget
     _repository = widget.repository ?? DailyUtilitiesRepository();
     WidgetsBinding.instance.addObserver(this);
     if (widget.isActive) _load();
+    _motionTimer = Timer.periodic(const Duration(seconds: 3), (_) => _move());
     _timer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!mounted || !widget.isActive) return;
       setState(() {}); // Remove readings after Pakistan midnight, even without connectivity.
@@ -99,10 +136,16 @@ class _DailyUtilitiesTickerState extends State<DailyUtilitiesTicker> with Widget
   void didUpdateWidget(covariant DailyUtilitiesTicker oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive && !oldWidget.isActive) _load();
+    if (!widget.isActive) _stopMotion();
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && widget.isActive) _load();
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && widget.isActive) {
+      _load();
+    } else {
+      _stopMotion();
+    }
   }
   Future<void> _load() async {
     if (_loading) return;
@@ -121,11 +164,15 @@ class _DailyUtilitiesTickerState extends State<DailyUtilitiesTicker> with Widget
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _motionTimer?.cancel();
+    _scroll.dispose();
     if (widget.repository == null) _repository.dispose();
     super.dispose();
   }
 
   void _details(DailyReading reading) {
+    if (!_paused) setState(() => _paused = true);
+    _stopMotion();
     showDialog<void>(context: context, builder: (ctx) => AlertDialog(
       title: Text(reading.label),
       content: SingleChildScrollView(child: Column(
@@ -154,26 +201,69 @@ class _DailyUtilitiesTickerState extends State<DailyUtilitiesTicker> with Widget
   Widget build(BuildContext context) {
     final rows = _readings.where((r) => r.currentAt(DateTime.now())).toList();
     if (rows.isEmpty) return const SizedBox.shrink();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: const Color(0xFFF0F8F5), borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: const Color(0xFFCEE6DB))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Padding(padding: EdgeInsets.fromLTRB(12, 9, 12, 2),
-            child: Text('Daily rates & readings  •  Swipe for more', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF23634D)))),
-          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-            for (final r in rows)
-              InkWell(onTap: () => _details(r), borderRadius: BorderRadius.circular(8),
-                child: Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 10), child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(r.label, style: const TextStyle(fontSize: 11, color: Color(0xFF23634D))),
-                    Text(r.displayValue, style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF174B38))),
-                    Text(r.station == null ? r.effectiveOn : '${r.station} · ${r.effectiveOn}',
-                        style: const TextStyle(fontSize: 10, color: Color(0xFF23634D))),
+      child: Material(
+        color: const Color(0xFFF0F8F5),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: Color(0xFFCEE6DB)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Row(children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 10, right: 4),
+            child: Tooltip(
+              message: 'Daily rates and readings',
+              child: Icon(Icons.trending_up_rounded,
+                  size: 18, color: Color(0xFF23634D)),
+            ),
+          ),
+          Expanded(
+            child: Listener(
+              onPointerDown: (_) {
+                if (!_paused && !reduceMotion) {
+                  setState(() => _paused = true);
+                  _stopMotion();
+                }
+              },
+              child: SingleChildScrollView(
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (var i = 0; i < rows.length; i++) ...[
+                    if (i > 0)
+                      const Text('•', style: TextStyle(color: Color(0xFF86AA99))),
+                    InkWell(
+                      onTap: () => _details(rows[i]),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                        child: Row(children: [
+                          Text('${rows[i].label}: ',
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF23634D))),
+                          Text(rows[i].displayValue,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
+                              color: Color(0xFF174B38))),
+                        ]),
+                      ),
+                    ),
                   ],
-                ))),
-          ]))
+                ]),
+              ),
+            ),
+          ),
+          if (!reduceMotion)
+            IconButton(
+              tooltip: _paused ? 'Resume ticker' : 'Pause ticker',
+              onPressed: () {
+                setState(() => _paused = !_paused);
+                if (_paused) _stopMotion();
+              },
+              icon: Icon(_paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                  size: 18, color: const Color(0xFF23634D)),
+            ),
         ]),
       ),
     );
