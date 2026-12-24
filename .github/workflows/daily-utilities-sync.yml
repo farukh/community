@@ -9,6 +9,10 @@ on:
     - cron: '35 7 * * *'
   workflow_dispatch:
     inputs:
+      validate_snhub_importer:
+        description: Authenticate and validate the staging API with dry-run only (no data writes)
+        type: boolean
+        default: false
       apply_to_snhub:
         description: Apply verified values to staging (default source-only dry run)
         type: boolean
@@ -65,10 +69,38 @@ jobs:
           PSO_PUBLICATION_APPROVED: ${{ vars.SNHUB_PSO_PUBLICATION_APPROVED }}
           ENABLE_SCHEDULED_SYNC: ${{ vars.SNHUB_DAILY_UTILITY_IMPORT_ENABLED }}
           APPLY_MANUAL: ${{ inputs.apply_to_snhub }}
+          VALIDATE_IMPORTER: ${{ inputs.validate_snhub_importer }}
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          command -v pdftotext
+          if ! command -v pdftotext >/dev/null; then
+            echo 'OGRA PDF adapter unavailable on runner; other sources continue (no unverified prices).'
+          fi
+          if [[ "$EVENT" = "workflow_dispatch" && "$VALIDATE_IMPORTER" = "true" && "$APPLY_MANUAL" = "true" ]]; then
+            echo 'Select validation or apply, not both.' >&2
+            exit 1
+          fi
+          if [[ "$EVENT" = "workflow_dispatch" && "$VALIDATE_IMPORTER" = "true" ]]; then
+            # An empty dry-run proves authenticated API access even on days with no verified candidates.
+            python3 - <<'PY'
+          import json, os, urllib.request
+          import sys
+          sys.path.insert(0, 'tools/daily_utilities')
+          from sync import NoRedirect
+          token = os.environ.get('DAILY_UTILITY_IMPORT_TOKEN', '')
+          if len(token) < 32:
+              raise SystemExit('Staging importer token not configured; no write')
+          req = urllib.request.Request('https://snhub.runasp.net/api/daily-utilities/staging-import',
+              data=json.dumps({'entries': [], 'dryRun': True}).encode(),
+              headers={'Content-Type': 'application/json', 'X-Daily-Utilities-Token': token})
+          with urllib.request.build_opener(NoRedirect()).open(req, timeout=20) as response:
+              if response.status != 200 or json.load(response) != {}:
+                  raise SystemExit('Unexpected staging dry-run response; no write')
+          print('Staging importer authenticated: empty dry-run accepted; no writes.')
+          PY
+            python3 -u tools/daily_utilities/sync.py --send
+            exit 0
+          fi
           if [[ "$EVENT" = "workflow_dispatch" && "$APPLY_MANUAL" = "true" ]] || [[ "$EVENT" = "schedule" && "$ENABLE_SCHEDULED_SYNC" = "true" ]]; then
             python3 -u tools/daily_utilities/sync.py --send --apply
           else
