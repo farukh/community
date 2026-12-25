@@ -13,6 +13,8 @@ from release_snhub import SHA, check_health
 ALLOWED_PREFIXES = ("lib/", "test/", "assets/", "web/")
 ALLOWED_FILES = {
     "pubspec.yaml", "pubspec.lock",
+    # This exact Markdown file documents the campaign web/native UI; no broad docs allowance.
+    "docs/campaign-preview-v1.md",
     ".github/workflows/deploy-snhub-web.yml",
     "tools/release/release_snhub_web.py",
     "tools/release/test_release_snhub_web.py",
