@@ -11,8 +11,6 @@ import '../contacts/contacts_screen.dart';
 import '../gym/gym_timing_screen.dart';
 import '../namaztiming/prayer_times_screen.dart';
 import '../promotions/home_sponsor.dart';
-import '../promotions/campaign_features.dart';
-import '../promotions/sponsor_preview_screen.dart';
 import '../shuttle/shuttle_service_screen.dart';
 import '../updates/official_updates_screen.dart';
 import '../water/water_supply_screen.dart';
@@ -161,9 +159,6 @@ class HomeScreen extends StatelessWidget {
                   const OfficialUpdatesScreen(showBackButton: true),
                 ),
               ),
-              if (previewBusiness == null && campaignFeaturesEnabled)
-                TextButton(onPressed: () => _open(context, const SponsorPreviewScreen()),
-                  child: const Text('Open sponsor preview code')),
               for (final section in CommunityServicesScope.custom(context))
                 _ServiceRow(
                   title: section.title,
