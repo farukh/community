@@ -9,9 +9,11 @@ import release_snhub_web as w
 class WebOnlyReleaseTests(unittest.TestCase):
     def test_allowlist_rejects_backend_or_unreviewed_paths(self):
         w.validate_diff(["lib/features/home/home_screen.dart", "test/home_compact_test.dart",
-                         ".github/workflows/deploy-snhub-web.yml", "tools/release/release_snhub_web.py"])
+                         ".github/workflows/deploy-snhub-web.yml", "tools/release/release_snhub_web.py",
+                         "docs/campaign-preview-v1.md"])
         for path in ("communityApi/Program.cs", "communityApi/Migrations/New.cs",
                      ".github/workflows/deploy-snhub.yml", "tools/release/release_snhub.py",
+                     "docs/other.md", "docs/campaign-preview-v1.md.exe",
                      "communityApi.Tests/ApiTests.cs"):
             with self.assertRaises(RuntimeError):
                 w.validate_diff(["lib/main.dart", path])
