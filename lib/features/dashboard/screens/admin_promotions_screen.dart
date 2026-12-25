@@ -511,7 +511,7 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
                   const AdminHeaderCard(
                     icon: Icons.campaign_outlined,
                     title: 'Local promotions',
-                    subtitle: 'Book placements, record payments and see outstanding balances.',
+                    subtitle: 'Choose placement first, then sponsor design and optional Local Deals offer. Track payments and outstanding balances.',
                   ),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -891,7 +891,7 @@ class _PromotionFormState extends State<_PromotionForm> {
                 ),
                 DropdownButtonFormField<int>(
                   initialValue: _package,
-                  decoration: const InputDecoration(labelText: 'Package'),
+                  decoration: const InputDecoration(labelText: 'Placement package'),
                   items: [
                     for (final entry in _labels.entries)
                       if (widget.draftContact == null || entry.key != 1) DropdownMenuItem(
@@ -907,7 +907,7 @@ class _PromotionFormState extends State<_PromotionForm> {
                   DropdownButtonFormField<bool>(
                     initialValue: _sharedHome,
                     decoration: const InputDecoration(
-                      labelText: 'Home placement',
+                      labelText: 'Home rotation',
                     ),
                     items: const [
                       DropdownMenuItem(
@@ -922,7 +922,7 @@ class _PromotionFormState extends State<_PromotionForm> {
                   ),
                 const SizedBox(height: 8),
                 const Text(
-                  'The slot is reserved now. It appears after full payment, during the booked dates.',
+                  'Featured = Contacts; Home = Home sponsor; Both = Home and Contacts. Shared Home rotates with other sponsors; Exclusive Home is solo. The slot is reserved now and appears after full payment during booked dates.',
                 ),
               ],
               TextButton(
