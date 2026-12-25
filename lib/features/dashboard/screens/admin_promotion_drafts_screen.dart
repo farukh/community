@@ -80,7 +80,7 @@ class _AdminPromotionDraftsScreenState extends State<AdminPromotionDraftsScreen>
         const SizedBox(height: 10),
         SelectableText(link),
         const SizedBox(height: 8),
-        const Text('Android Internal Testing: Home → Open sponsor preview code.'),
+        const Text('Android Internal Testing: More → Enter sponsor preview code.'),
         SelectableText(code),
         Text('Expires: $expiration PKT'),
       ]),
@@ -120,7 +120,7 @@ class _AdminPromotionDraftsScreenState extends State<AdminPromotionDraftsScreen>
         ListView(padding: const EdgeInsets.all(16), children: [
           const AdminHeaderCard(icon: Icons.preview_outlined,
             title: 'Design first. Book after approval.',
-            subtitle: 'Drafts do not reserve placement or require payment. Share a 24-hour preview. After client approval, create a booking and record payment as usual.'),
+            subtitle: 'Design a card or banner and optional Local Deals offer. Drafts do not reserve placement or require payment. Share a 24-hour preview, then choose the Home placement and record payment after approval.'),
           Align(alignment: Alignment.centerLeft, child: FilledButton.icon(
             onPressed: _busy ? null : () => _edit(), icon: const Icon(Icons.add),
             label: const Text('New draft'))),

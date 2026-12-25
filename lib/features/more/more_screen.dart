@@ -1,6 +1,7 @@
 import '../community_services/community_services_scope.dart';
 import '../community_services/service_contact_card.dart';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -13,6 +14,8 @@ import '../gym/gym_timing_screen.dart';
 import '../help/help_screen.dart';
 import '../namaztiming/prayer_times_screen.dart';
 import '../privacy/privacy_policy_screen.dart';
+import '../promotions/campaign_features.dart';
+import '../promotions/sponsor_preview_screen.dart';
 import '../updates/official_updates_screen.dart';
 
 class MoreSectionItem {
@@ -160,7 +163,24 @@ class MoreScreen extends StatelessWidget {
         itemCount: sections.length + 1,
         separatorBuilder: (_, _) => const SizedBox(height: 16),
         itemBuilder: (context, index) {
-          if (index == sections.length) return const AppBuildLabel();
+          if (index == sections.length) {
+            return Column(
+              children: [
+                // Client preview codes are only needed in the native app.
+                // Web clients open their private link directly.
+                if (!kIsWeb && campaignFeaturesEnabled)
+                  TextButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SponsorPreviewScreen(),
+                      ),
+                    ),
+                    child: const Text('Enter sponsor preview code'),
+                  ),
+                const AppBuildLabel(),
+              ],
+            );
+          }
           final item = sections[index];
           return InkWell(
             onTap: () {

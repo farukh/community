@@ -1,9 +1,12 @@
 import 'package:community/core/network/api_client.dart';
 import 'package:community/data/repositories/promotions_repository.dart';
 import 'package:community/features/promotions/campaign_features.dart';
+import 'package:community/features/more/more_screen.dart';
 import 'package:community/features/promotions/home_sponsor.dart';
 import 'package:community/features/promotions/sponsor_preview_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -51,6 +54,38 @@ void main() {
     await tester.pump(const Duration(seconds: 35));
     expect(requests, isEmpty);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.dispose();
+  });
+
+  testWidgets('native preview code is in More, not on web', (tester) async {
+    PackageInfo.setMockInitialValues(appName: 'NeighborHub', packageName: 'com.neighborhub1.app',
+      version: '1.0.0', buildNumber: '35', buildSignature: '');
+    await tester.pumpWidget(const MaterialApp(home: MoreScreen()));
+    final codeEntry = find.text('Enter sponsor preview code');
+    if (campaignFeaturesEnabled && !kIsWeb) {
+      await tester.scrollUntilVisible(codeEntry, 250);
+      await tester.tap(codeEntry);
+      await tester.pumpAndSettle();
+      expect(find.text('Private sponsor preview'), findsOneWidget);
+      expect(find.text('Preview code'), findsOneWidget);
+    } else {
+      await tester.scrollUntilVisible(find.byType(AppBuildLabel), 250);
+      expect(codeEntry, findsNothing);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('active offer appears in sponsor and Local Deals exactly once each', (tester) async {
+    final repo = PromotionsRepository(api: ApiClient(client: MockClient((request) async {
+      expect(request.url.path, '/api/promotions/active-v11');
+      return http.Response('{"homeSponsors":[{"name":"Valley Shop","campaignOffer":"New Year 20% off"}]}', 200);
+    })));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: HomeSponsor(repository: repo))));
+    await tester.pumpAndSettle();
+    expect(find.text('Sponsored'), findsOneWidget);
+    expect(find.text('Local Deals'), campaignFeaturesEnabled ? findsOneWidget : findsNothing);
+    expect(find.text('New Year 20% off'), campaignFeaturesEnabled ? findsNWidgets(2) : findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     repo.dispose();
   });
