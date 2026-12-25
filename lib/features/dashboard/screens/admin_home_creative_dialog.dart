@@ -160,6 +160,7 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const Text('Design format'),
           DropdownButton<bool>(
             value: _card,
             isExpanded: true,
@@ -177,13 +178,14 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
           ),
           Text(
             _card
-                ? 'Choose a card image. Residents tap it to see the full card.'
+                ? 'Choose a wide visiting card or seasonal offer banner. Residents tap to enlarge.'
                 : 'Add an optional logo. Contact details come from the listing.',
           ),
           if (campaignFeaturesEnabled) TextField(
             controller: _offer, enabled: !_busy, maxLength: 80,
-            decoration: const InputDecoration(labelText: 'Campaign offer (optional)',
-              hintText: 'e.g. New Year — 20% off', helperText: 'Also appears in Local Deals during a paid booking.'),
+            decoration: const InputDecoration(labelText: 'Local Deals offer (optional)',
+              hintText: 'e.g. New Year — 20% off', helperText: 'Shows on the sponsor banner and in Local Deals when the Home booking is active and fully paid. No extra slot.',
+              helperMaxLines: 4),
             onChanged: (_) => setState(() {}),
           ),
           Wrap(
@@ -206,7 +208,7 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           const SizedBox(height: 8),
-          const Text('Home preview'),
+          const Text('Home sponsor design preview'),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(12),
