@@ -90,6 +90,63 @@ void main() {
     repo.dispose();
   });
 
+  testWidgets('trial is labelled, display-only, excludes Deals and expires without a stale cache', (tester) async {
+    var now = DateTime.utc(2026, 12, 26, 5);
+    final trialEnd = now.add(const Duration(seconds: 10));
+    final requests = <String>[];
+    final repo = PromotionsRepository(now: () => now, api: ApiClient(client: MockClient((request) async {
+      requests.add('${request.method} ${request.url.path}');
+      expect(request.url.queryParameters['includeTrial'], campaignFeaturesEnabled ? 'true' : null);
+      return http.Response('{"homeSponsors":[{"name":"Trial business","phoneNumber":"+923001234567",'
+        '"campaignOffer":"Sample 20% off","trialEndsAtUtc":"${trialEnd.toIso8601String()}"}],'
+        '"homeSponsorsExpiresAtUtc":"2026-12-26T05:15:00.000Z"}', 200);
+    })));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: HomeSponsor(repository: repo))));
+    await tester.pumpAndSettle();
+    expect(find.text('Trial · Display only'), campaignFeaturesEnabled ? findsOneWidget : findsNothing);
+    expect(find.text('Trial business'), campaignFeaturesEnabled ? findsOneWidget : findsNothing);
+    expect(find.text('Local Deals'), findsNothing);
+    if (campaignFeaturesEnabled) {
+      expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Call +923001234567')).onPressed, isNull);
+      expect(find.text('WhatsApp'), findsNothing);
+      expect(await repo.readCachedHomeSponsors(), isNull);
+      now = trialEnd;
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Trial business'), findsNothing);
+    }
+    expect(requests.every((item) => item == 'GET /api/promotions/active-v11'), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.dispose();
+  });
+
+  testWidgets('trial disappears on failed live refresh and is never persisted with paid cache', (tester) async {
+    if (!campaignFeaturesEnabled) return;
+    var online = true;
+    var now = DateTime.utc(2026, 12, 26, 5);
+    final repo = PromotionsRepository(now: () => now, api: ApiClient(client: MockClient((request) async {
+      return online
+        ? http.Response('{"homeSponsors":[{"name":"Trial business","trialEndsAtUtc":"2026-12-26T05:10:00.000Z"},'
+            '{"name":"Paid business","campaignOffer":"Paid deal"}],'
+            '"homeSponsorsExpiresAtUtc":"2026-12-26T05:15:00.000Z"}', 200)
+        : http.Response('', 500);
+    })));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: HomeSponsor(repository: repo))));
+    await tester.pumpAndSettle();
+    final cached = await repo.readCachedHomeSponsors();
+    expect(cached!.sponsors.single['name'], 'Paid business');
+    expect(find.text('Local Deals'), findsOneWidget);
+    online = false;
+    now = now.add(const Duration(seconds: 30));
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text('Trial business'), findsNothing);
+    expect(find.text('Paid business'), findsWidgets);
+    expect(find.text('Paid deal'), findsNWidgets(2));
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.dispose();
+  });
+
   testWidgets('staging preview expires/revalidates and cannot cache or report', (tester) async {
     if (!campaignFeaturesEnabled) return;
     final requests = <String>[];

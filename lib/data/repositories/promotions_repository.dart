@@ -3,8 +3,18 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/network/api_client.dart';
+import '../../features/promotions/campaign_features.dart';
 
 const promotionBusinessCategory = 'BusinessContacts';
+
+bool isPromotionTrial(Map<String, dynamic> row) => row['trialEndsAtUtc'] != null;
+
+DateTime? promotionTrialExpiry(Map<String, dynamic> row) {
+  final value = row['trialEndsAtUtc'];
+  if (value is! String) return null;
+  final parsed = DateTime.tryParse(value);
+  return parsed != null && parsed.isUtc ? parsed : null;
+}
 
 class PromotionPlacement {
   const PromotionPlacement({
@@ -32,6 +42,8 @@ class HomeSponsorSnapshot {
   final DateTime? expiresAt;
 
   bool freshAt(DateTime now) => expiresAt != null && expiresAt!.isAfter(now);
+  HomeSponsorSnapshot get paidOnly => HomeSponsorSnapshot(
+    sponsors.where((row) => !isPromotionTrial(row)).toList(), expiresAt);
 }
 
 class PromotionsRepository {
@@ -69,7 +81,7 @@ class PromotionsRepository {
   Future<dynamic> _activeData({bool includeCreative = false}) async {
     try {
       return await _api.get(
-        '/api/promotions/active-v11${includeCreative ? '?includeCreative=true' : ''}',
+        '/api/promotions/active-v11${includeCreative ? (campaignFeaturesEnabled ? '?includeCreative=true&includeTrial=true' : '?includeCreative=true') : ''}',
       );
     } on ApiException catch (error) {
       if (!error.isNotFound) rethrow;
@@ -88,7 +100,9 @@ class PromotionsRepository {
     final list = data.containsKey('homeSponsors')
         ? data['homeSponsors']
         : [?data['home']];
-    final sponsors = _parseHomeSponsors(list);
+    final sponsors = _parseHomeSponsors(list).where((row) => !isPromotionTrial(row) ||
+        (campaignFeaturesEnabled && row['bookingId'] == null &&
+            promotionTrialExpiry(row)?.isAfter(now()) == true)).toList();
     final expiry = _parseExpiry(data['homeSponsorsExpiresAtUtc']);
     return HomeSponsorSnapshot(sponsors, expiry);
   }
@@ -102,7 +116,7 @@ class PromotionsRepository {
       final snapshot = HomeSponsorSnapshot(
         _parseHomeSponsors(data['sponsors']),
         _parseExpiry(data['expiresAt']),
-      );
+      ).paidOnly;
       return snapshot.freshAt(now()) && snapshot.sponsors.isNotEmpty
           ? snapshot
           : null;
@@ -113,6 +127,7 @@ class PromotionsRepository {
   }
 
   Future<void> saveHomeSponsors(HomeSponsorSnapshot snapshot) async {
+    snapshot = snapshot.paidOnly; // Never persist a public trial or replay it offline.
     try {
       final prefs = await SharedPreferences.getInstance();
       if (snapshot.sponsors.isEmpty || !snapshot.freshAt(now())) {
@@ -225,6 +240,18 @@ class PromotionsRepository {
   }
 
   static const _drafts = '/api/admin/promotion-drafts';
+  static const _trials = '/api/admin/promotion-trials';
+
+  Future<Map<String, dynamic>> trialStatus() async =>
+      await _api.get(_trials, auth: true) as Map<String, dynamic>;
+
+  Future<void> startTrial(String draftId, int minutes) async {
+    await _api.post('$_trials/$draftId/start', auth: true, body: {'minutes': minutes});
+  }
+
+  Future<void> stopTrial(String draftId) async {
+    await _api.post('$_trials/$draftId/stop', auth: true);
+  }
 
   Future<List<Map<String, dynamic>>> drafts() async =>
       (await _api.get(_drafts, auth: true) as List).cast<Map<String, dynamic>>();

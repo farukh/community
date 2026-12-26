@@ -3,6 +3,11 @@ using Community.Api.Data;
 using Community.Api.DTOs;
 using Community.Api.Models;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using System.Net;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -379,6 +384,154 @@ public class PromotionsTests
         Assert.Empty(await db.HomeSponsorDays.ToListAsync());
         await admin.SetCategory("BusinessContacts", new(false), Ct);
         Assert.Empty((await feed.ActiveV11(Ct, true)).HomeSponsors);
+    }
+
+    [Fact]
+    public async Task Campaign_drafts_are_private_trial_is_bounded_and_paid_lanes_win()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var clock = new TestClock();
+        var drafts = new AdminPromotionDraftsController(db, clock);
+        var trials = new AdminPromotionTrialsController(db, clock);
+        var admin = new AdminPromotionsController(db, clock);
+        var feed = new PromotionsController(db, clock);
+        var stage = Environment.GetEnvironmentVariable("NH_CAMPAIGN_STAGING_TEST") == "1";
+        var request = new PreviewDraftRequest(5, false, null, "Sample offer");
+        if (!stage)
+        {
+            Assert.IsType<NotFoundResult>((await trials.Start(Guid.NewGuid(), new(), Ct)).Result);
+            Assert.IsType<NotFoundResult>((await trials.Stop(Guid.NewGuid(), Ct)).Result);
+            Assert.IsType<NotFoundResult>((await trials.Status(Ct)).Result);
+            Assert.Empty((await feed.ActiveV11(Ct, true, true)).HomeSponsors);
+            return;
+        }
+        Assert.Equal("Admin", Assert.Single(typeof(AdminPromotionTrialsController)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>()).Roles);
+
+        var draft = Assert.IsType<PreviewDraftDto>(Assert.IsType<OkObjectResult>(
+            (await drafts.Create(request, Ct)).Result).Value);
+        var otherDraft = Assert.IsType<PreviewDraftDto>(Assert.IsType<OkObjectResult>(
+            (await drafts.Create(request with { ContactId = 6 }, Ct)).Result).Value);
+        var link = Assert.IsType<PreviewLinkDto>(Assert.IsType<OkObjectResult>(
+            (await drafts.Share(draft.Id, Ct)).Result).Value);
+
+        async Task<PromotionTrialDto> Status() => Assert.IsType<PromotionTrialDto>(
+            Assert.IsType<OkObjectResult>((await trials.Status(Ct)).Result).Value);
+        async Task<PromotionTrialDto> StartTrial() => Assert.IsType<PromotionTrialDto>(
+            Assert.IsType<OkObjectResult>((await trials.Start(draft.Id, new(), Ct)).Result).Value);
+
+        Assert.Equal("Idle", (await Status()).State);
+        Assert.IsType<BadRequestObjectResult>((await trials.Start(draft.Id, new(61), Ct)).Result);
+        await using var racing = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlite(connection).Options);
+        await racing.PromotionTrials.SingleAsync(); // simulate stale concurrent reader
+        var started = await StartTrial();
+        Assert.IsType<ConflictObjectResult>((await new AdminPromotionTrialsController(racing, clock)
+            .Start(otherDraft.Id, new(), Ct)).Result);
+        Assert.Equal("Active", started.State);
+        Assert.Equal(clock.Now.AddMinutes(30), started.EndsAtUtc);
+        Assert.IsType<ConflictObjectResult>((await trials.Start(otherDraft.Id, new(), Ct)).Result);
+        Assert.Empty((await feed.ActiveV11(Ct, true)).HomeSponsors); // old builds
+        Assert.Null((await feed.Active(Ct)).Home);
+        Assert.Empty((await feed.ActiveV11(Ct, false, true)).HomeSponsors);
+        var trial = Assert.Single((await feed.ActiveV11(Ct, true, true)).HomeSponsors);
+        Assert.Equal(started.EndsAtUtc, trial.TrialEndsAtUtc);
+        Assert.Null(trial.BookingId);
+        Assert.Empty(await db.Promotions.ToListAsync());
+        Assert.Empty(await db.PromotionSlots.ToListAsync());
+        Assert.Empty(await db.PromotionPayments.ToListAsync());
+        Assert.Empty(await db.HomeSponsorDays.ToListAsync());
+        Assert.IsType<OkObjectResult>((await new PromotionPreviewController(db, clock).Read(new(link.Token), Ct)).Result);
+        await drafts.Share(draft.Id, Ct); // preview rotation doesn't change the design or trial
+        Assert.Single((await feed.ActiveV11(Ct, true, true)).HomeSponsors);
+
+        clock.Now = clock.Now.AddMinutes(30);
+        Assert.Equal("Expired", (await Status()).State);
+        Assert.Empty((await feed.ActiveV11(Ct, true, true)).HomeSponsors);
+        await StartTrial();
+        Assert.IsType<NotFoundResult>((await trials.Stop(otherDraft.Id, Ct)).Result);
+        Assert.IsType<OkObjectResult>((await trials.Stop(draft.Id, Ct)).Result);
+        Assert.Equal("Stopped", (await Status()).State);
+        Assert.Empty((await feed.ActiveV11(Ct, true, true)).HomeSponsors);
+
+        // An unpaid exclusive booking reserves real inventory, but trial is a display only.
+        // Payment activates all three paid lanes and immediately wins on the next feed response.
+        var exclusive = await Book(admin, PromotionPackage.Home, 1);
+        await StartTrial();
+        Assert.Single((await feed.ActiveV11(Ct, true, true)).HomeSponsors);
+        await admin.RecordPayment(exclusive.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
+        var onlyPaid = Assert.Single((await feed.ActiveV11(Ct, true, true)).HomeSponsors);
+        Assert.Equal(exclusive.Id, onlyPaid.BookingId);
+        Assert.Null(onlyPaid.TrialEndsAtUtc);
+        Assert.Equal("Suppressed", (await Status()).State);
+        await trials.Stop(draft.Id, Ct);
+        Assert.IsType<ConflictObjectResult>((await trials.Start(draft.Id, new(), Ct)).Result);
+        await admin.Cancel(exclusive.Id, Ct, true);
+
+        // Two paid shared lanes leave one trial lane; paying a third booking suppresses it.
+        var paidA = await Book(admin, PromotionPackage.Home, 1, true);
+        var paidB = await Book(admin, PromotionPackage.Home, 2, true);
+        var unpaidC = await Book(admin, PromotionPackage.Home, 4, true);
+        await admin.RecordPayment(paidA.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
+        await admin.RecordPayment(paidB.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
+        await StartTrial();
+        Assert.Equal(3, (await feed.ActiveV11(Ct, true, true)).HomeSponsors.Count);
+        await admin.RecordPayment(unpaidC.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
+        var paid = (await feed.ActiveV11(Ct, true, true)).HomeSponsors;
+        Assert.Equal(3, paid.Count);
+        Assert.All(paid, x => { Assert.NotNull(x.BookingId); Assert.Null(x.TrialEndsAtUtc); });
+        Assert.Equal("Suppressed", (await Status()).State);
+        await admin.Cancel(unpaidC.Id, Ct, true);
+        Assert.Equal("Active", (await Status()).State);
+        Assert.IsType<OkObjectResult>((await drafts.Edit(draft.Id, request with { CampaignOffer = "Edited design" }, Ct)).Result);
+        Assert.Equal("Withdrawn", (await Status()).State);
+        Assert.Equal(2, (await feed.ActiveV11(Ct, true, true)).HomeSponsors.Count);
+        Assert.Empty(await db.HomeSponsorDays.ToListAsync());
+
+        // A successful conversion withdraws the public trial, preserves real payment gate.
+        await StartTrial();
+        var booked = Assert.IsType<PromotionDto>(Assert.IsType<ObjectResult>((await admin.Create(
+            new(5, PromotionPackage.Home, Start, Start, 100, true, draft.Id), Ct)).Result).Value);
+        Assert.Equal("Withdrawn", (await Status()).State);
+        Assert.Equal(2, (await feed.ActiveV11(Ct, true, true)).HomeSponsors.Count);
+        Assert.Equal(0m, booked.AmountReceived);
+        Assert.Empty(await db.HomeSponsorDays.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Trial_admin_routes_require_authentication()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddControllers().AddApplicationPart(typeof(AdminPromotionTrialsController).Assembly);
+        builder.Services.AddAuthentication("Bearer").AddJwtBearer();
+        builder.Services.AddAuthorization();
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapControllers();
+        await app.StartAsync();
+        using var client = app.GetTestClient();
+        var id = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/admin/promotion-trials")).StatusCode);
+        using var body = new StringContent("{\"minutes\":30}", System.Text.Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync($"/api/admin/promotion-trials/{id}/start", body)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync($"/api/admin/promotion-trials/{id}/stop", null)).StatusCode);
+    }
+
+    [Fact]
+    public void Trial_migration_is_additive_and_singleton_is_idle()
+    {
+        using var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer("Server=localhost;Database=ToolingOnly;Integrated Security=true").Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+        var sql = db.GetService<IMigrator>().GenerateScript(
+            "20261224160000_AddPromotionCampaignDrafts", "20261226030000_AddPromotionTrial");
+        Assert.Contains("CREATE TABLE [PromotionTrials]", sql);
+        Assert.Contains("INSERT INTO [PromotionTrials]", sql);
+        Assert.DoesNotContain("DROP", sql);
     }
 
     [Fact]

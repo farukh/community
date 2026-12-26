@@ -48,7 +48,8 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
     }
 
     [HttpGet("active-v11")]
-    public async Task<ActivePromotionsDto> ActiveV11(CancellationToken ct, [FromQuery] bool includeCreative = false)
+    public async Task<ActivePromotionsDto> ActiveV11(CancellationToken ct, [FromQuery] bool includeCreative = false,
+        [FromQuery] bool includeTrial = false)
     {
         var now = clock.GetUtcNow();
         var today = PromotionRules.PakistanDate(now);
@@ -72,9 +73,16 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
                 CampaignFeatures.Enabled && includeCreative && slot.Placement == PromotionRules.Home && slot.Promotion.CampaignOffer != null ? slot.Promotion.EndsOn : null) }
         ).ToListAsync(ct);
         var eligible = visible.Where(x => PromotionRules.CanEnable(x.Category)).ToList();
-        return new(
-            eligible.Where(x => x.Placement == PromotionRules.Home).Select(x => x.Business)
-                .DistinctBy(x => x.ContactId).ToList(),
+        var paidHome = eligible.Where(x => x.Placement == PromotionRules.Home).ToList();
+        var sponsors = paidHome.Select(x => x.Business).DistinctBy(x => x.ContactId).ToList();
+        // Old clients never receive a trial; only the updated, expiry-aware staging renderer opts in.
+        if (CampaignFeatures.Enabled && includeCreative && includeTrial)
+        {
+            var trial = await PromotionTrialRules.GetVisible(db, now, paidHome.Count,
+                sponsors.Select(x => x.ContactId).ToHashSet(), ct);
+            if (trial is not null) sponsors.Add(trial);
+        }
+        return new(sponsors,
             eligible.Where(x => x.Placement == PromotionRules.FeaturedFor(x.Category))
                 .Select(x => x.Business.ContactId).Distinct().ToList(),
             PromotionRules.HomeExpiry(now, today));

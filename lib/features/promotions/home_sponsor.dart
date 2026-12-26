@@ -27,6 +27,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   bool _loading = false;
   Timer? _refresh;
   Timer? _expiry;
+  Timer? _trialExpiry;
   Timer? _rotation;
   Timer? _viewTimer;
   final _card = GlobalKey();
@@ -49,13 +50,15 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     if (widget.previewBusiness != null) return;
     unawaited(_reload());
-    _refresh = Timer.periodic(const Duration(minutes: 5), (_) => _reload());
+    _refresh = Timer.periodic(campaignFeaturesEnabled
+        ? const Duration(seconds: 30) : const Duration(minutes: 5), (_) => _reload());
   }
 
   @override
   void didUpdateWidget(covariant HomeSponsor oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive != oldWidget.isActive) {
+      if (!widget.isActive) _removeTrial();
       _restartRotation();
       _restartViewCheck();
       if (widget.isActive) unawaited(_reload());
@@ -65,6 +68,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground) _removeTrial();
     _restartRotation();
     _restartViewCheck();
     if (_foreground) unawaited(_reload());
@@ -81,7 +85,9 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     final placement = _placement;
     return placement != null &&
             (placement.expiresAt == null || placement.freshAt(_repository.now()))
-        ? placement.sponsors
+        ? placement.sponsors.where((row) => !isPromotionTrial(row) ||
+            (_foreground && widget.isActive && _livePlacement &&
+             promotionTrialExpiry(row)?.isAfter(_repository.now()) == true)).toList()
         : const <Map<String, dynamic>>[];
   }
 
@@ -179,7 +185,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   }
 
   Future<void> _reload() async {
-    if (!mounted || widget.previewBusiness != null || !widget.isActive || _loading) return;
+    if (!mounted || widget.previewBusiness != null || !widget.isActive || !_foreground || _loading) return;
     _loading = true;
     try {
       if (!_readCache) {
@@ -190,10 +196,11 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
       }
       final snapshot = await _repository.fetchHomeSponsors();
       if (!mounted) return;
-      _show(snapshot, live: true);
+      _show(widget.isActive && _foreground ? snapshot : snapshot.paidOnly, live: true);
       await _repository.saveHomeSponsors(snapshot);
     } catch (_) {
       _livePlacement = false;
+      _removeTrial();
       _restartViewCheck();
       if (mounted && _placement?.freshAt(_repository.now()) != true) {
         // Unversioned legacy placements are live-only, never a fallback.
@@ -204,8 +211,15 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     }
   }
 
+  void _removeTrial() {
+    final placement = _placement;
+    if (placement != null && placement.sponsors.any(isPromotionTrial))
+      _show(placement.paidOnly, live: _livePlacement);
+  }
+
   void _show(HomeSponsorSnapshot? snapshot, {bool live = false}) {
     _expiry?.cancel();
+    _trialExpiry?.cancel();
     final expiresAt = snapshot?.expiresAt;
     final now = _repository.now();
     if (expiresAt != null && !expiresAt.isAfter(now)) snapshot = null;
@@ -217,6 +231,17 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     if (expiresAt != null && snapshot != null) {
       _expiry = Timer(expiresAt.difference(now), () => _show(null));
     }
+    final trialEnds = snapshot?.sponsors.where(isPromotionTrial)
+        .map(promotionTrialExpiry).whereType<DateTime>().toList() ?? [];
+    if (trialEnds.isNotEmpty) {
+      trialEnds.sort();
+      final remaining = trialEnds.first.difference(now);
+      if (remaining <= Duration.zero) {
+        _trialExpiry = Timer(Duration.zero, _removeTrial);
+      } else {
+        _trialExpiry = Timer(remaining, () { _removeTrial(); unawaited(_reload()); });
+      }
+    }
   }
 
   @override
@@ -224,6 +249,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _refresh?.cancel();
     _expiry?.cancel();
+    _trialExpiry?.cancel();
     _rotation?.cancel();
     _viewTimer?.cancel();
     if (widget.repository == null) _repository.dispose();
@@ -237,6 +263,8 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     if (sponsors.isEmpty) return const SizedBox.shrink();
     final index = _offset % sponsors.length;
     final business = sponsors[index];
+    final trial = isPromotionTrial(business);
+    final displayOnly = preview || trial;
     final name = business['name'];
     if (name is! String || name.isEmpty) return const SizedBox.shrink();
     final image = decodeSponsorImage(business['homeImage']);
@@ -267,7 +295,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
             children: [
               Expanded(
                 child: Text(
-                  preview ? 'Sponsored · Private preview' : (visitingCard ? 'Sponsored · Tap to enlarge' : 'Sponsored'),
+                  preview ? 'Sponsored · Private preview' : trial ? 'Trial · Display only' : (visitingCard ? 'Sponsored · Tap to enlarge' : 'Sponsored'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12),
@@ -306,7 +334,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
               category: categoryName,
               image: image,
               visitingCard: visitingCard,
-              preview: preview,
+              preview: displayOnly,
               allowPreviewEnlarge: preview,
               height: wideLayout ? 104 : 80,
               onCardVisibilityChanged: _cardVisibilityChanged,
@@ -328,7 +356,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
               TextButton.icon(
                 icon: const Icon(Icons.call_outlined),
                 label: Text('Call $phone'),
-                onPressed: preview ? null : () async {
+                onPressed: displayOnly ? null : () async {
                   _track(business['bookingId'], 'call');
                   var launched = false;
                   try {
@@ -345,7 +373,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
                   }
                 },
               ),
-            if (!preview) WhatsAppButton(
+            if (!displayOnly) WhatsAppButton(
               number: business['whatsAppNumber'] as String?,
               onTap: () => _track(business['bookingId'], 'whatsapp'),
             ),
@@ -354,7 +382,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
       ),
     );
     final deals = campaignFeaturesEnabled
-        ? sponsors.where((row) => row['campaignOffer'] is String &&
+        ? sponsors.where((row) => !isPromotionTrial(row) && row['campaignOffer'] is String &&
             (row['campaignOffer'] as String).trim().isNotEmpty).toList()
         : <Map<String, dynamic>>[];
     return Column(
