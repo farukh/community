@@ -44,6 +44,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<ContactCategory> ContactCategories => Set<ContactCategory>();
     public DbSet<Promotion> Promotions => Set<Promotion>();
     public DbSet<PromotionPreviewDraft> PromotionPreviewDrafts => Set<PromotionPreviewDraft>();
+    public DbSet<PromotionTrial> PromotionTrials => Set<PromotionTrial>();
     public DbSet<HomeSponsorDay> HomeSponsorDays => Set<HomeSponsorDay>();
     public DbSet<PromotionSlot> PromotionSlots => Set<PromotionSlot>();
     public DbSet<PromotionPayment> PromotionPayments => Set<PromotionPayment>();
@@ -95,6 +96,14 @@ public class ApplicationDbContext : DbContext
             entity.Property(x => x.TokenHash).HasMaxLength(64);
             entity.Property(x => x.Version).IsConcurrencyToken();
             entity.HasIndex(x => x.TokenHash);
+        });
+
+        modelBuilder.Entity<PromotionTrial>(entity =>
+        {
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.DesignHash).HasMaxLength(64);
+            entity.Property(x => x.Version).IsConcurrencyToken();
+            entity.HasData(new PromotionTrial { Id = 1, Version = Guid.Empty });
         });
 
         modelBuilder.Entity<HomeSponsorDay>(entity =>

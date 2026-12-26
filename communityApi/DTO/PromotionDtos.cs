@@ -22,9 +22,10 @@ public sealed record PublicPromotionDto(int ContactId, string Name, string? Desc
     string? PhoneNumber, string? SecondaryNumber, string? WhatsAppNumber = null,
     string? CategoryName = null, bool ShowVisitingCard = false, byte[]? HomeImage = null,
     int? BookingId = null, string? CampaignOffer = null,
-    DateOnly? OfferStartsOn = null, DateOnly? OfferEndsOn = null);
+    DateOnly? OfferStartsOn = null, DateOnly? OfferEndsOn = null,
+    DateTimeOffset? TrialEndsAtUtc = null);
 public sealed record RecordHomeSponsorEvent(string Kind);
 public sealed record HomeSponsorStatsDto(long Impressions, long CallTaps, long WhatsAppTaps);
 public sealed record PublicPromotionsDto(PublicPromotionDto? Home, int? FeaturedContactId);
 public sealed record ActivePromotionsDto(IReadOnlyList<PublicPromotionDto> HomeSponsors, IReadOnlyList<int> FeaturedContactIds,
-    DateTimeOffset? HomeSponsorsExpiresAtUtc = null);
+    DateTimeOffset? HomeSponsorsExpiresAtUtc = null, IReadOnlyList<PublicPromotionDto>? LocalDeals = null);

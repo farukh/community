@@ -45,11 +45,12 @@ String _paymentId() {
       '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }
 
-const _labels = {1: 'Featured Listing', 2: 'Home Sponsor', 3: 'Both'};
+const _labels = {1: 'Featured Listing', 2: 'Home Sponsor', 3: 'Both', 4: 'Local Deal (separate)'};
 const _packageNames = {
   'Featured': 'Featured Listing',
   'Home': 'Home Sponsor',
   'Both': 'Both',
+  'Deal': 'Local Deal (separate)',
 };
 
 const _bookingStatuses = [
@@ -251,6 +252,7 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
           contacts: choices,
           existing: existing,
           draftContact: draft?['contactId'] as int?,
+          draftOffer: draft?['campaignOffer'] as String?,
           save: existing == null
               ? (fields) => _repo.create({ ...fields, if (draft != null) 'previewDraftId': draft['id'] as String })
               : (data) => _repo.edit(existing['id'] as int, data),
@@ -424,14 +426,16 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
     setState(() => _busy = true);
     try {
       final id = row['id'] as int;
-      final creative = await _repo.homeCreative(id);
+      final isDeal = row['package'] == 'Deal';
+      final creative = isDeal ? await _repo.dealCreative(id) : await _repo.homeCreative(id);
       if (!mounted) return;
       await showDialog<bool>(
         context: context,
         builder: (context) => AdminHomeCreativeDialog(
           name: row['businessName'] as String,
           initial: creative,
-          save: (fields) => _repo.setHomeCreative(id, fields),
+          isDeal: isDeal,
+          save: (fields) => isDeal ? _repo.setDealCreative(id, fields) : _repo.setHomeCreative(id, fields),
         ),
       );
     } catch (error) {
@@ -511,7 +515,7 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
                   const AdminHeaderCard(
                     icon: Icons.campaign_outlined,
                     title: 'Local promotions',
-                    subtitle: 'Choose placement first, then sponsor design and optional Local Deals offer. Track payments and outstanding balances.',
+                    subtitle: 'Home, Featured and Local Deals are separate placements. Book Local Deals from campaign drafts. Track payments and outstanding balances.',
                   ),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -566,9 +570,9 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
 
   Widget _bookingCard(Map<String, dynamic> row) {
     final status = row['status'] as String;
-    final homeMode = row['package'] == 'Featured'
-        ? ''
-        : (row['sharedHome'] == true ? ' (Shared Home)' : ' (Exclusive Home)');
+    final isHome = row['package'] == 'Home' || row['package'] == 'Both';
+    final isDeal = row['package'] == 'Deal';
+    final homeMode = isHome ? (row['sharedHome'] == true ? ' (Shared Home)' : ' (Exclusive Home)') : '';
     final cancelled = status == 'Cancelled';
     final current = !cancelled && status != 'Expired';
     final received = row['amountReceived'] as num;
@@ -639,12 +643,12 @@ class _AdminPromotionsScreenState extends State<AdminPromotionsScreen> {
                           ),
                     child: Text(status == 'Paused' ? 'Resume' : 'Pause'),
                   ),
-                if (current &&
-                    (row['package'] == 'Home' || row['package'] == 'Both'))
+                if (current && (isHome || isDeal))
                   TextButton(
                     onPressed: _busy ? null : () => _homeCreative(row),
-                    child: const Text('Home sponsor design'),
+                    child: Text(isDeal ? 'Local Deal design' : 'Home sponsor design'),
                   ),
+                if (isDeal) const Text('Local Deal performance stats not available yet.'),
                 if (row['package'] == 'Home' || row['package'] == 'Both')
                   TextButton(
                     onPressed: _busy ? null : () => showDialog<void>(
@@ -684,6 +688,7 @@ class _PromotionForm extends StatefulWidget {
     this.booking,
     this.existing,
     this.draftContact,
+    this.draftOffer,
     required this.save,
   });
 
@@ -691,6 +696,7 @@ class _PromotionForm extends StatefulWidget {
   final Map<String, dynamic>? booking;
   final Map<String, dynamic>? existing;
   final int? draftContact;
+  final String? draftOffer;
   final Future<void> Function(Map<String, Object>) save;
 
   @override
@@ -710,6 +716,9 @@ class _PromotionFormState extends State<_PromotionForm> {
   String? _error;
   bool _saving = false;
   bool get _payment => widget.booking != null;
+  bool get _editingDeal => widget.existing?['package'] == 'Deal';
+  bool get _canChooseDeal => campaignFeaturesEnabled && (_editingDeal || widget.draftOffer?.trim().isNotEmpty == true);
+  bool get _isHome => _package == 2 || _package == 3;
 
   @override
   void initState() {
@@ -726,6 +735,7 @@ class _PromotionFormState extends State<_PromotionForm> {
     _package = switch (row['package']) {
       'Home' => 2,
       'Both' => 3,
+      'Deal' => 4,
       _ => 1,
     };
     _sharedHome = row['sharedHome'] == true;
@@ -804,7 +814,7 @@ class _PromotionFormState extends State<_PromotionForm> {
             : {
                 'contactId': _contact!,
                 'package': _package,
-                'sharedHome': _package != 1 && _sharedHome,
+                'sharedHome': _isHome && _sharedHome,
                 'startsOn': _date(_start),
                 'endsOn': _date(_end),
                 'amountBilled': amount,
@@ -885,7 +895,7 @@ class _PromotionFormState extends State<_PromotionForm> {
                         ),
                       ),
                   ],
-                  onChanged: _saving || widget.draftContact != null
+                  onChanged: _saving || _editingDeal || widget.draftContact != null
                       ? null
                       : (value) => setState(() => _contact = value),
                 ),
@@ -894,16 +904,20 @@ class _PromotionFormState extends State<_PromotionForm> {
                   decoration: const InputDecoration(labelText: 'Placement package'),
                   items: [
                     for (final entry in _labels.entries)
-                      if (widget.draftContact == null || entry.key != 1) DropdownMenuItem(
+                      if ((_editingDeal ? entry.key == 4 : (widget.draftContact == null || entry.key != 1)) &&
+                          (entry.key != 4 || _canChooseDeal)) DropdownMenuItem(
                         value: entry.key,
                         child: Text(entry.value),
                       ),
                   ],
                   onChanged: _saving
                       ? null
-                      : (value) => setState(() => _package = value!),
+                      : (value) => setState(() {
+                        if (value == 4 && _package != 4) _end = _start;
+                        _package = value!;
+                      }),
                 ),
-                if (_package != 1)
+                if (_isHome)
                   DropdownButtonFormField<bool>(
                     initialValue: _sharedHome,
                     decoration: const InputDecoration(
@@ -922,8 +936,10 @@ class _PromotionFormState extends State<_PromotionForm> {
                   ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Featured = Contacts; Home = Home sponsor; Both = Home and Contacts. Shared Home rotates with other sponsors; Exclusive Home is solo. The slot is reserved now and appears after full payment during booked dates.',
+                  'Featured = Contacts; Home = Home sponsor; Both = Home and Contacts. Local Deal = separate paid offer without any Home or Featured slot. Home rotates if Shared. All bookings appear after full payment during booked dates.',
                 ),
+                if (campaignFeaturesEnabled && widget.draftContact != null && !_canChooseDeal)
+                  const Text('To book a Local Deal, first enter an offer in the saved campaign draft.'),
               ],
               TextButton(
                 onPressed: _saving ? null : () => _pick(true),

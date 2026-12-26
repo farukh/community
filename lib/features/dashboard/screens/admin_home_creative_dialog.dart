@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../promotions/sponsor_creative.dart';
+import '../../promotions/home_sponsor.dart';
 import '../../promotions/campaign_features.dart';
 import '../admin_common.dart';
 
@@ -16,10 +17,12 @@ class AdminHomeCreativeDialog extends StatefulWidget {
     required this.initial,
     required this.save,
     this.isDraft = false,
+    this.isDeal = false,
   });
 
   final String name;
   final bool isDraft;
+  final bool isDeal;
   final Map<String, dynamic> initial;
   final Future<void> Function(Map<String, dynamic>) save;
 
@@ -152,7 +155,7 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.isDraft ? 'Private sponsor draft' : 'Home sponsor design'),
+    title: Text(widget.isDraft ? 'Private campaign draft' : widget.isDeal ? 'Local Deal design' : 'Home sponsor design'),
     scrollable: true,
     content: SizedBox(
       width: 340,
@@ -183,8 +186,11 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
           ),
           if (campaignFeaturesEnabled) TextField(
             controller: _offer, enabled: !_busy, maxLength: 80,
-            decoration: const InputDecoration(labelText: 'Local Deals offer (optional)',
-              hintText: 'e.g. New Year — 20% off', helperText: 'Shows on the sponsor banner and in Local Deals when the Home booking is active and fully paid. No extra slot.',
+            decoration: InputDecoration(labelText: widget.isDeal ? 'Local Deal offer (required)' : 'Offer text (optional)',
+              hintText: 'e.g. New Year — 20% off', helperText: widget.isDraft
+                ? 'Required for a separate Local Deal booking; optional for Home banner.'
+                : widget.isDeal ? 'Displayed only as a separately paid Local Deal.'
+                : 'Banner copy only. Book a separate Local Deal to appear in that section.',
               helperMaxLines: 4),
             onChanged: (_) => setState(() {}),
           ),
@@ -208,6 +214,7 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           const SizedBox(height: 8),
+          if (!widget.isDeal) ...[
           const Text('Home sponsor design preview'),
           Container(
             width: double.infinity,
@@ -231,6 +238,12 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
               ],
             ),
           ),
+          ],
+          if (campaignFeaturesEnabled && (widget.isDraft || widget.isDeal) && _offer.text.trim().isNotEmpty)
+            LocalDealsRow(preview: true, deals: [{
+              'name': widget.name, 'campaignOffer': _offer.text.trim(),
+              if (_image != null) 'homeImage': base64Encode(_image!),
+            }]),
         ],
       ),
     ),
@@ -240,7 +253,7 @@ class _AdminHomeCreativeDialogState extends State<AdminHomeCreativeDialog> {
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: _busy || (_card && _image == null) ? null : _save,
+        onPressed: _busy || (_card && _image == null) || (widget.isDeal && _offer.text.trim().isEmpty) ? null : _save,
         child: Text(widget.isDraft ? 'Save draft' : 'Save design'),
       ),
     ],

@@ -900,6 +900,20 @@ namespace communityApi.Migrations
                     b.ToTable("PromotionPreviewDrafts");
                 });
 
+            modelBuilder.Entity("Community.Api.Models.PromotionTrial", b =>
+                {
+                    b.Property<int>("Id").HasColumnType("int");
+                    b.Property<string>("DesignHash").HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<Guid?>("DraftId").HasColumnType("uniqueidentifier");
+                    b.Property<DateTimeOffset?>("StartsAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<DateTimeOffset?>("EndsAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<DateTimeOffset?>("StoppedAtUtc").HasColumnType("datetimeoffset");
+                    b.Property<Guid>("Version").IsConcurrencyToken().HasColumnType("uniqueidentifier");
+                    b.HasKey("Id");
+                    b.ToTable("PromotionTrials");
+                    b.HasData(new { Id = 1, Version = new Guid("00000000-0000-0000-0000-000000000000") });
+                });
+
             modelBuilder.Entity("Community.Api.Models.PromotionPayment", b =>
                 {
                     b.Property<Guid>("Id")

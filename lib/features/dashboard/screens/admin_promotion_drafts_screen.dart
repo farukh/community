@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../data/repositories/promotions_repository.dart';
@@ -5,7 +6,7 @@ import '../../promotions/campaign_features.dart';
 import '../admin_common.dart';
 import 'admin_home_creative_dialog.dart';
 
-/// Drafts have no slots, billing, payments, or resident visibility.
+/// Drafts have no slots, billing or payments. A separate timed trial may display a draft.
 class AdminPromotionDraftsScreen extends StatefulWidget {
   const AdminPromotionDraftsScreen({super.key, required this.repository,
     required this.contacts, required this.book});
@@ -18,12 +19,93 @@ class AdminPromotionDraftsScreen extends StatefulWidget {
 }
 
 class _AdminPromotionDraftsScreenState extends State<AdminPromotionDraftsScreen> {
-  late Future<List<Map<String, dynamic>>> _rows = widget.repository.drafts();
+  late Future<(List<Map<String, dynamic>>, Map<String, dynamic>)> _rows = _load();
+  Timer? _refresh;
   bool _busy = false;
+
+  Future<(List<Map<String, dynamic>>, Map<String, dynamic>)> _load() async =>
+      (await widget.repository.drafts(), await widget.repository.trialStatus());
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!_busy && mounted) unawaited(_reload());
+    });
+  }
+
+  @override
+  void dispose() {
+    _refresh?.cancel();
+    super.dispose();
+  }
+
+  static bool _trialRunning(Map<String, dynamic>? row) =>
+      const ['Active', 'Suppressed'].contains(row?['state']);
+
+  static String _pkt(Object? value) {
+    final raw = value is String ? DateTime.tryParse(value) : null;
+    return raw == null ? '—' : '${raw.toUtc().add(const Duration(hours: 5)).toString().substring(0,16)} PKT';
+  }
+
+  Future<void> _startTrial(Map<String, dynamic> row) => _run(() async {
+    var minutes = 30;
+    final selected = await showDialog<int>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, setDialogState) => AlertDialog(
+        title: const Text('Start a public trial?'),
+        scrollable: true,
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Residents on current staging web/app will see ${row['businessName']} in an unused Shared Home slot.'),
+            const Text('Display only. No payment, booking, Local Deals, paid reports or contact launch. Paid ads always take priority.'),
+            DropdownButton<int>(value: minutes, isExpanded: true,
+              items: [for (final value in [15,30,60]) DropdownMenuItem(value: value, child: Text('$value minutes'))],
+              onChanged: (value) => setDialogState(() => minutes = value ?? 30)),
+          ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, minutes), child: const Text('Start trial')),
+        ],
+      )));
+    if (selected == null || !mounted) return;
+    await widget.repository.startTrial(row['id'] as String, selected);
+    if (mounted) showAdminSuccess(context, 'Trial started. It will expire automatically.');
+    await _reload();
+  });
+
+  Future<void> _stopTrial(String id) => _run(() async {
+    await widget.repository.stopTrial(id);
+    if (mounted) showAdminSuccess(context, 'Trial stopped.');
+    await _reload();
+  });
+
+  Widget _trialSummary(Map<String, dynamic> trial, List<Map<String, dynamic>> drafts) {
+    final state = trial['state'] as String? ?? 'Unavailable';
+    final id = trial['draftId'] as String?;
+    Object? business;
+    for (final row in drafts) { if (row['id'] == id) business = row['businessName']; }
+    return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Timed public trial · $state', style: Theme.of(context).textTheme.titleMedium),
+        const Text('One display-only trial in unused Shared Home capacity; excluded from paid reports and Local Deals.'),
+        if (id != null) ...[
+          Text('Business: ${business ?? 'Previous draft'}'),
+          Text('Start: ${_pkt(trial['startsAtUtc'])}'),
+          Text('Scheduled end: ${_pkt(trial['endsAtUtc'])}'),
+          if (trial['stoppedAtUtc'] != null) Text('Stopped: ${_pkt(trial['stoppedAtUtc'])}'),
+        ],
+        if (state == 'Suppressed') const Text('Paid placements currently take priority. Trial may resume if a slot frees before expiry.'),
+        if (id != null && _trialRunning(trial))
+          TextButton(onPressed: _busy ? null : () => _stopTrial(id),
+            child: const Text('Stop trial')),
+      ],
+    )));
+  }
 
   Future<void> _reload() async {
     if (!mounted) return;
-    final future = widget.repository.drafts();
+    final future = _load();
     setState(() => _rows = future);
     try { await future; } catch (_) {}
   }
@@ -116,28 +198,33 @@ class _AdminPromotionDraftsScreenState extends State<AdminPromotionDraftsScreen>
     appBar: AppBar(title: const Text('Campaign drafts & previews')),
     body: Center(child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 840),
-      child: FutureBuilder<List<Map<String, dynamic>>>(future: _rows, builder: (context, snapshot) =>
+      child: FutureBuilder<(List<Map<String, dynamic>>, Map<String, dynamic>)>(future: _rows, builder: (context, snapshot) =>
         ListView(padding: const EdgeInsets.all(16), children: [
           const AdminHeaderCard(icon: Icons.preview_outlined,
             title: 'Design first. Book after approval.',
-            subtitle: 'Design a card or banner and optional Local Deals offer. Drafts do not reserve placement or require payment. Share a 24-hour preview, then choose the Home placement and record payment after approval.'),
+            subtitle: 'Design first, preview privately or run a timed Home trial. Book Home or a separate Local Deal with its own price, dates and payments. Local Deals require an offer.'),
           Align(alignment: Alignment.centerLeft, child: FilledButton.icon(
             onPressed: _busy ? null : () => _edit(), icon: const Icon(Icons.add),
             label: const Text('New draft'))),
           if (snapshot.connectionState != ConnectionState.done) const LinearProgressIndicator()
           else if (snapshot.hasError) ListTile(title: const Text('Could not load campaign drafts'),
             trailing: TextButton(onPressed: _reload, child: const Text('Retry')))
-          else if (snapshot.data!.isEmpty) const ListTile(title: Text('No campaign drafts yet.'))
-          else for (final row in snapshot.data!) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+          else ...[
+            _trialSummary(snapshot.data!.$2, snapshot.data!.$1),
+            if (snapshot.data!.$1.isEmpty) const ListTile(title: Text('No campaign drafts yet.')),
+            for (final row in snapshot.data!.$1) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(row['businessName'] as String, style: Theme.of(context).textTheme.titleMedium),
               if (row['campaignOffer'] != null) Text(row['campaignOffer'] as String),
-              const Text('Draft · not booked or published'),
+              Text(row['id'] == snapshot.data!.$2['draftId'] && _trialRunning(snapshot.data!.$2)
+                ? 'Draft · timed public trial (not booked)' : 'Draft · not booked or published'),
               if (row['expiresAtUtc'] != null)
                 const Text('A link has been issued; creating a new one revokes it.'),
               Wrap(spacing: 8, children: [
                 TextButton(onPressed: _busy ? null : () => _edit(row), child: const Text('Edit design')),
                 TextButton(onPressed: _busy ? null : () => _share(row), child: const Text('Share private preview')),
+                TextButton(onPressed: _busy || _trialRunning(snapshot.data!.$2) ? null : () => _startTrial(row),
+                  child: const Text('Start timed trial')),
                 TextButton(onPressed: _busy ? null : () => _confirm(row, discard: false), child: const Text('Revoke link')),
                 FilledButton.tonal(onPressed: _busy ? null : () => _run(() async {
                   if (await widget.book(row)) await _reload();
@@ -146,6 +233,7 @@ class _AdminPromotionDraftsScreenState extends State<AdminPromotionDraftsScreen>
               ]),
             ],
           ))),
+          ],
         ]),
       ),
     )),
