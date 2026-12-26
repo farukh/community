@@ -36,14 +36,18 @@ class PromotionPlacement {
 /// A successful Home response (possibly empty). A missing expiry means the
 /// server did not authorize storing or using this placement offline.
 class HomeSponsorSnapshot {
-  const HomeSponsorSnapshot(this.sponsors, this.expiresAt);
+  const HomeSponsorSnapshot(this.sponsors, this.expiresAt, {this.deals = const []});
 
   final List<Map<String, dynamic>> sponsors;
   final DateTime? expiresAt;
+  // Deals are live-only, never written to Home's offline cache.
+  final List<Map<String, dynamic>> deals;
 
   bool freshAt(DateTime now) => expiresAt != null && expiresAt!.isAfter(now);
   HomeSponsorSnapshot get paidOnly => HomeSponsorSnapshot(
     sponsors.where((row) => !isPromotionTrial(row)).toList(), expiresAt);
+  HomeSponsorSnapshot get withoutTrial => HomeSponsorSnapshot(
+    sponsors.where((row) => !isPromotionTrial(row)).toList(), expiresAt, deals: deals);
 }
 
 class PromotionsRepository {
@@ -81,7 +85,7 @@ class PromotionsRepository {
   Future<dynamic> _activeData({bool includeCreative = false}) async {
     try {
       return await _api.get(
-        '/api/promotions/active-v11${includeCreative ? (campaignFeaturesEnabled ? '?includeCreative=true&includeTrial=true' : '?includeCreative=true') : ''}',
+        '/api/promotions/active-v11${includeCreative ? (campaignFeaturesEnabled ? '?includeCreative=true&includeTrial=true&includeDeals=true' : '?includeCreative=true') : ''}',
       );
     } on ApiException catch (error) {
       if (!error.isNotFound) rethrow;
@@ -104,7 +108,16 @@ class PromotionsRepository {
         (campaignFeaturesEnabled && row['bookingId'] == null &&
             promotionTrialExpiry(row)?.isAfter(now()) == true)).toList();
     final expiry = _parseExpiry(data['homeSponsorsExpiresAtUtc']);
-    return HomeSponsorSnapshot(sponsors, expiry);
+    final today = now().toUtc().add(const Duration(hours: 5)).toIso8601String().substring(0,10);
+    final deals = campaignFeaturesEnabled && data['localDeals'] is List
+        ? _parseHomeSponsors(data['localDeals']).where((row) =>
+            !isPromotionTrial(row) && row['bookingId'] == null &&
+            row['campaignOffer'] is String && (row['campaignOffer'] as String).trim().isNotEmpty &&
+            row['offerStartsOn'] is String && row['offerEndsOn'] is String &&
+            (row['offerStartsOn'] as String).compareTo(today) <= 0 &&
+            (row['offerEndsOn'] as String).compareTo(today) >= 0).toList()
+        : <Map<String, dynamic>>[];
+    return HomeSponsorSnapshot(sponsors, expiry, deals: deals);
   }
 
   Future<HomeSponsorSnapshot?> readCachedHomeSponsors() async {
@@ -222,6 +235,13 @@ class PromotionsRepository {
 
   Future<void> setHomeCreative(int id, Map<String, dynamic> fields) async {
     await _api.put('$_admin/$id/home-creative', auth: true, body: fields);
+  }
+
+  Future<Map<String, dynamic>> dealCreative(int id) async =>
+      (await _api.get('$_admin/$id/deal-creative', auth: true) as Map<String, dynamic>);
+
+  Future<void> setDealCreative(int id, Map<String, dynamic> fields) async {
+    await _api.put('$_admin/$id/deal-creative', auth: true, body: fields);
   }
 
   Future<void> recordPayment(int id, Map<String, Object> fields) async {

@@ -1,6 +1,6 @@
 namespace Community.Api.Models;
 
-public enum PromotionPackage { Featured = 1, Home = 2, Both = 3 }
+public enum PromotionPackage { Featured = 1, Home = 2, Both = 3, Deal = 4 }
 
 public sealed class Promotion
 {

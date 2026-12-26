@@ -76,7 +76,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('active offer appears in sponsor and Local Deals exactly once each', (tester) async {
+  testWidgets('Home-only banner copy never populates separately paid Local Deals', (tester) async {
     final repo = PromotionsRepository(api: ApiClient(client: MockClient((request) async {
       expect(request.url.path, '/api/promotions/active-v11');
       return http.Response('{"homeSponsors":[{"name":"Valley Shop","campaignOffer":"New Year 20% off"}]}', 200);
@@ -84,8 +84,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: HomeSponsor(repository: repo))));
     await tester.pumpAndSettle();
     expect(find.text('Sponsored'), findsOneWidget);
-    expect(find.text('Local Deals'), campaignFeaturesEnabled ? findsOneWidget : findsNothing);
-    expect(find.text('New Year 20% off'), campaignFeaturesEnabled ? findsNWidgets(2) : findsNothing);
+    expect(find.text('Local Deals'), findsNothing);
+    expect(find.text('New Year 20% off'), campaignFeaturesEnabled ? findsOneWidget : findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     repo.dispose();
   });
@@ -128,6 +128,8 @@ void main() {
       return online
         ? http.Response('{"homeSponsors":[{"name":"Trial business","trialEndsAtUtc":"2026-12-26T05:10:00.000Z"},'
             '{"name":"Paid business","campaignOffer":"Paid deal"}],'
+            '"localDeals":[{"contactId":6,"name":"Independent Deal","campaignOffer":"Separate paid offer",'
+            '"offerStartsOn":"2026-12-26","offerEndsOn":"2026-12-26"}],'
             '"homeSponsorsExpiresAtUtc":"2026-12-26T05:15:00.000Z"}', 200)
         : http.Response('', 500);
     })));
@@ -135,14 +137,53 @@ void main() {
     await tester.pumpAndSettle();
     final cached = await repo.readCachedHomeSponsors();
     expect(cached!.sponsors.single['name'], 'Paid business');
+    expect(cached.deals, isEmpty);
     expect(find.text('Local Deals'), findsOneWidget);
+    expect(find.text('Separate paid offer'), findsOneWidget);
     online = false;
     now = now.add(const Duration(seconds: 30));
     await tester.pump(const Duration(seconds: 30));
     await tester.pumpAndSettle();
     expect(find.text('Trial business'), findsNothing);
     expect(find.text('Paid business'), findsWidgets);
-    expect(find.text('Paid deal'), findsNWidgets(2));
+    expect(find.text('Paid deal'), findsOneWidget);
+    expect(find.text('Local Deals'), findsNothing);
+    expect(find.text('Separate paid offer'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.dispose();
+  });
+
+  testWidgets('standalone paid Deal appears without a Home sponsor and expires with an open dialog', (tester) async {
+    var now = DateTime.utc(2026, 12, 26, 18, 59, 40);
+    final paths = <String>[];
+    final repo = PromotionsRepository(now: () => now, api: ApiClient(client: MockClient((request) async {
+      paths.add('${request.method} ${request.url.path}');
+      expect(request.url.queryParameters['includeDeals'], campaignFeaturesEnabled ? 'true' : null);
+      return http.Response('{"homeSponsors":[],'
+        '"localDeals":[{"contactId":5,"name":"Deal only shop","campaignOffer":"One day sale",'
+        '"phoneNumber":"+923001234567","offerStartsOn":"2026-12-26","offerEndsOn":"2026-12-26"}],'
+        '"homeSponsorsExpiresAtUtc":"2026-12-26T19:00:00.000Z"}', 200);
+    })));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: HomeSponsor(repository: repo))));
+    await tester.pumpAndSettle();
+    expect(find.text('Sponsored'), findsNothing);
+    expect(find.text('Local Deals'), campaignFeaturesEnabled ? findsOneWidget : findsNothing);
+    expect(find.text('One day sale'), campaignFeaturesEnabled ? findsOneWidget : findsNothing);
+    expect(await repo.readCachedHomeSponsors(), isNull);
+    if (campaignFeaturesEnabled) {
+      await tester.tap(find.text('Deal only shop'));
+      await tester.pumpAndSettle();
+      expect(find.text('Call'), findsOneWidget);
+      now = now.add(const Duration(seconds: 20));
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+      expect(find.text('Deal no longer available'), findsOneWidget);
+      expect(find.text('Call'), findsNothing);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Local Deals'), findsNothing);
+    }
+    expect(paths.every((path) => path == 'GET /api/promotions/active-v11'), isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
     repo.dispose();
   });

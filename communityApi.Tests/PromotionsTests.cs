@@ -522,6 +522,97 @@ public class PromotionsTests
     }
 
     [Fact]
+    public async Task Campaign_drafts_are_private_LocalDeals_is_independently_paid_and_scheduled()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = await CreateDatabase(connection);
+        var clock = new TestClock();
+        var drafts = new AdminPromotionDraftsController(db, clock);
+        var admin = new AdminPromotionsController(db, clock);
+        var feed = new PromotionsController(db, clock);
+        var stage = Environment.GetEnvironmentVariable("NH_CAMPAIGN_STAGING_TEST") == "1";
+        if (!stage)
+        {
+            Assert.IsType<NotFoundResult>((await admin.Create(
+                new(5, PromotionPackage.Deal, Start, Start, 100), Ct)).Result);
+            Assert.IsType<NotFoundResult>((await admin.GetDealCreative(1, Ct)).Result);
+            Assert.Null((await feed.ActiveV11(Ct, true, true, true)).LocalDeals);
+            return;
+        }
+        async Task<PreviewDraftDto> Draft(int contact, string? offer) =>
+            Assert.IsType<PreviewDraftDto>(Assert.IsType<OkObjectResult>((await drafts.Create(
+                new(contact, false, null, offer), Ct)).Result).Value);
+        async Task<ActivePromotionsDto> Active() => await feed.ActiveV11(Ct, true, true, true);
+        async Task<PromotionDto> Deal(PreviewDraftDto draft, DateOnly starts, DateOnly ends) =>
+            Assert.IsType<PromotionDto>(Assert.IsType<ObjectResult>((await admin.Create(
+                new(draft.ContactId, PromotionPackage.Deal, starts, ends, 50, false, draft.Id), Ct)).Result).Value);
+
+        var noOffer = await Draft(5, null);
+        Assert.IsType<BadRequestObjectResult>((await admin.Create(
+            new(5, PromotionPackage.Deal, Start, Start, 50, false, noOffer.Id), Ct)).Result);
+        Assert.IsType<BadRequestObjectResult>((await admin.Create(
+            new(5, PromotionPackage.Deal, Start, Start, 50), Ct)).Result);
+        var homeDraft = await Draft(5, "Home banner 20%");
+        var homeBooking = Assert.IsType<PromotionDto>(Assert.IsType<ObjectResult>((await admin.Create(
+            new(5, PromotionPackage.Home, Start, Start, 100, false, homeDraft.Id), Ct)).Result).Value);
+        await admin.RecordPayment(homeBooking.Id, new(Guid.NewGuid(), Start, 100, "cash", null), Ct);
+        var onlyHome = await Active();
+        Assert.Equal("Home banner 20%", Assert.Single(onlyHome.HomeSponsors).CampaignOffer);
+        Assert.Empty(onlyHome.LocalDeals!);
+
+        // Independent Deal can overlap the same exclusive Home sponsor and does not consume the three Home lanes.
+        var dealDraft = await Draft(5, "Deal only 10%");
+        var deal = await Deal(dealDraft, Start, Start);
+        Assert.Equal("Deal", deal.Package);
+        Assert.Equal(50m, deal.AmountBilled);
+        Assert.Equal(3, await db.PromotionSlots.CountAsync(x => x.Placement == "home"));
+        Assert.Single(await db.PromotionSlots.Where(x => x.PromotionId == deal.Id).ToListAsync());
+        Assert.Empty((await Active()).LocalDeals!);
+        await admin.RecordPayment(deal.Id, new(Guid.NewGuid(), Start, 20, "cash", null), Ct);
+        Assert.Empty((await Active()).LocalDeals!);
+        await admin.RecordPayment(deal.Id, new(Guid.NewGuid(), Start, 30, "cash", null), Ct);
+        var active = await Active();
+        Assert.Equal(homeBooking.Id, Assert.Single(active.HomeSponsors).BookingId);
+        var listed = Assert.Single(active.LocalDeals!);
+        Assert.Equal("Deal only 10%", listed.CampaignOffer);
+        Assert.Equal(Start, listed.OfferStartsOn);
+        Assert.Equal(Start, listed.OfferEndsOn);
+        Assert.Null(listed.BookingId); // no paid Home event reporting for deals
+        Assert.Null(listed.TrialEndsAtUtc);
+        Assert.Null((await feed.ActiveV11(Ct, true)).LocalDeals); // legacy stage client not opted in
+
+        var duplicate = await Draft(5, "Duplicate");
+        Assert.IsType<ConflictObjectResult>((await admin.Create(
+            new(5, PromotionPackage.Deal, Start, Start, 50, false, duplicate.Id), Ct)).Result);
+        var another = await Deal(await Draft(6, "Different business"), Start.AddDays(1), Start.AddDays(1));
+        await admin.RecordPayment(another.Id, new(Guid.NewGuid(), Start, 50, "cash", null), Ct);
+        Assert.Single((await Active()).LocalDeals!); // future paid deal not yet visible
+        Assert.IsType<BadRequestObjectResult>(await admin.SetDealCreative(deal.Id, new(false, null, ""), Ct));
+        Assert.IsType<NoContentResult>(await admin.SetDealCreative(deal.Id, new(false, null, "Updated Deal"), Ct));
+        Assert.Equal("Updated Deal", Assert.Single((await Active()).LocalDeals!).CampaignOffer);
+        Assert.IsType<NotFoundResult>((await new AdminHomeSponsorStatsController(db, clock)
+            .Get(deal.Id, Start, Start, Ct)).Result);
+        Assert.IsType<NotFoundResult>(await new HomeSponsorEventsController(db, clock)
+            .Record(deal.Id, new("impression"), Ct));
+        await admin.Pause(deal.Id, new(true), Ct);
+        Assert.Empty((await Active()).LocalDeals!);
+        Assert.Single((await Active()).HomeSponsors);
+        await admin.Pause(deal.Id, new(false), Ct);
+        Assert.Single((await Active()).LocalDeals!);
+        await admin.Cancel(deal.Id, Ct, true);
+        Assert.Empty((await Active()).LocalDeals!);
+        Assert.Single((await Active()).HomeSponsors);
+        Assert.Equal(50m, (await db.Promotions.SingleAsync(x => x.Id == deal.Id)).AmountReceived);
+        clock.Now = clock.Now.AddDays(1);
+        Assert.Empty((await Active()).HomeSponsors);
+        Assert.Equal("Different business", Assert.Single((await Active()).LocalDeals!).CampaignOffer);
+        clock.Now = clock.Now.AddDays(1);
+        Assert.Empty((await Active()).LocalDeals!);
+        Assert.Empty(await db.HomeSponsorDays.ToListAsync());
+    }
+
+    [Fact]
     public void Trial_migration_is_additive_and_singleton_is_idle()
     {
         using var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()

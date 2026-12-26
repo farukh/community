@@ -28,4 +28,4 @@ public sealed record RecordHomeSponsorEvent(string Kind);
 public sealed record HomeSponsorStatsDto(long Impressions, long CallTaps, long WhatsAppTaps);
 public sealed record PublicPromotionsDto(PublicPromotionDto? Home, int? FeaturedContactId);
 public sealed record ActivePromotionsDto(IReadOnlyList<PublicPromotionDto> HomeSponsors, IReadOnlyList<int> FeaturedContactIds,
-    DateTimeOffset? HomeSponsorsExpiresAtUtc = null);
+    DateTimeOffset? HomeSponsorsExpiresAtUtc = null, IReadOnlyList<PublicPromotionDto>? LocalDeals = null);

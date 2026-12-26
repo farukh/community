@@ -86,7 +86,7 @@ public sealed class AdminHomeSponsorStatsController(ApplicationDbContext db, Tim
             end < start || end > today || end.DayNumber - start.DayNumber > 365)
             return BadRequest(new { message = "Choose a date range of up to 366 days ending today or earlier (PKT)." });
 
-        if (!await db.Promotions.AnyAsync(x => x.Id == id && x.Package != PromotionPackage.Featured, ct))
+        if (!await db.Promotions.AnyAsync(x => x.Id == id && (x.Package == PromotionPackage.Home || x.Package == PromotionPackage.Both), ct))
             return NotFound();
 
         var totals = await db.HomeSponsorDays.AsNoTracking()

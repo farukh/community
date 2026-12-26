@@ -58,7 +58,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   void didUpdateWidget(covariant HomeSponsor oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.isActive != oldWidget.isActive) {
-      if (!widget.isActive) _removeTrial();
+      if (!widget.isActive) _removeTrial(includeDeals: true);
       _restartRotation();
       _restartViewCheck();
       if (widget.isActive) unawaited(_reload());
@@ -68,7 +68,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    if (!_foreground) _removeTrial();
+    if (!_foreground) _removeTrial(includeDeals: true);
     _restartRotation();
     _restartViewCheck();
     if (_foreground) unawaited(_reload());
@@ -200,7 +200,7 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
       await _repository.saveHomeSponsors(snapshot);
     } catch (_) {
       _livePlacement = false;
-      _removeTrial();
+      _removeTrial(includeDeals: true);
       _restartViewCheck();
       if (mounted && _placement?.freshAt(_repository.now()) != true) {
         // Unversioned legacy placements are live-only, never a fallback.
@@ -211,11 +211,30 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
     }
   }
 
-  void _removeTrial() {
+  void _removeTrial({bool includeDeals = false}) {
     final placement = _placement;
-    if (placement != null && placement.sponsors.any(isPromotionTrial))
-      _show(placement.paidOnly, live: _livePlacement);
+    if (placement != null && (placement.sponsors.any(isPromotionTrial) ||
+        (includeDeals && placement.deals.isNotEmpty)))
+      _show(includeDeals ? placement.paidOnly : placement.withoutTrial, live: _livePlacement);
   }
+
+  List<Map<String, dynamic>> get _deals {
+    if (!campaignFeaturesEnabled) return const [];
+    final preview = widget.previewBusiness;
+    if (preview != null) {
+      // An explicitly labelled private draft illustrates both possible design shapes;
+      // it is never a paid or published Local Deal.
+      return preview['campaignOffer'] is String &&
+          (preview['campaignOffer'] as String).trim().isNotEmpty ? [preview] : const [];
+    }
+    final placement = _placement;
+    return _livePlacement && widget.isActive && _foreground && placement != null &&
+        placement.freshAt(_repository.now()) ? placement.deals : const [];
+  }
+
+  bool _dealAvailable(Map<String, dynamic> row) => mounted && _deals.any((candidate) =>
+      candidate['contactId'] == row['contactId'] && candidate['campaignOffer'] == row['campaignOffer'] &&
+      candidate['offerStartsOn'] == row['offerStartsOn'] && candidate['offerEndsOn'] == row['offerEndsOn']);
 
   void _show(HomeSponsorSnapshot? snapshot, {bool live = false}) {
     _expiry?.cancel();
@@ -260,7 +279,10 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final sponsors = _sponsors;
     final preview = widget.previewBusiness != null;
-    if (sponsors.isEmpty) return const SizedBox.shrink();
+    final deals = _deals;
+    final dealsWidget = deals.isEmpty ? const SizedBox.shrink() :
+        LocalDealsRow(deals: deals, preview: preview, isAvailable: _dealAvailable);
+    if (sponsors.isEmpty) return dealsWidget;
     final index = _offset % sponsors.length;
     final business = sponsors[index];
     final trial = isPromotionTrial(business);
@@ -381,25 +403,22 @@ class _HomeSponsorState extends State<HomeSponsor> with WidgetsBindingObserver {
         ],
       ),
     );
-    final deals = campaignFeaturesEnabled
-        ? sponsors.where((row) => !isPromotionTrial(row) && row['campaignOffer'] is String &&
-            (row['campaignOffer'] as String).trim().isNotEmpty).toList()
-        : <Map<String, dynamic>>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         sponsorCard,
-        if (deals.isNotEmpty) LocalDealsRow(deals: deals, preview: preview),
+        if (deals.isNotEmpty) dealsWidget,
       ],
     );
   }
 }
 
-/// Paid Home campaign offers only: no separate inventory, payment, or stats.
+/// Independently paid Local Deals; no Home stats. Private draft sample is labelled.
 class LocalDealsRow extends StatelessWidget {
-  const LocalDealsRow({super.key, required this.deals, this.preview = false});
+  const LocalDealsRow({super.key, required this.deals, this.preview = false, this.isAvailable});
   final List<Map<String, dynamic>> deals;
   final bool preview;
+  final bool Function(Map<String, dynamic>)? isAvailable;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -408,7 +427,7 @@ class LocalDealsRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('Local Deals', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-        const Text('Sponsored local offers', style: TextStyle(fontSize: 12)),
+        Text(preview ? 'Private draft sample · not published' : 'Paid local offers', style: const TextStyle(fontSize: 12)),
         const SizedBox(height: 5),
         SizedBox(
           height: 110,
@@ -428,7 +447,13 @@ class LocalDealsRow extends StatelessWidget {
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: () => showDialog<void>(context: context, builder: (ctx) =>
-                      AlertDialog(
+                      StreamBuilder<int>(stream: preview ? null : Stream.periodic(const Duration(seconds: 1), (i) => i),
+                        builder: (ctx, _) {
+                        if (!preview && isAvailable?.call(row) == false) return AlertDialog(
+                          title: const Text('Deal no longer available'),
+                          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+                        );
+                        return AlertDialog(
                         title: Text(name),
                         content: SingleChildScrollView(child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -445,13 +470,15 @@ class LocalDealsRow extends StatelessWidget {
                         actions: [
                           if (!preview && (row['phoneNumber'] ?? row['secondaryNumber']) is String)
                             TextButton(onPressed: () async {
+                              if (isAvailable?.call(row) == false) return;
                               try { await launchUrl(Uri(scheme: 'tel',
                                 path: (row['phoneNumber'] ?? row['secondaryNumber']) as String)); } catch (_) {}
                             }, child: const Text('Call')),
                           if (!preview) WhatsAppButton(number: row['whatsAppNumber'] as String?),
                           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
                         ],
-                      )),
+                      );
+                      })),
                     child: Padding(
                       padding: const EdgeInsets.all(6),
                       child: Column(
