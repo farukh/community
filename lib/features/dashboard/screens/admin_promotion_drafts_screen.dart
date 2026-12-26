@@ -202,7 +202,7 @@ class _AdminPromotionDraftsScreenState extends State<AdminPromotionDraftsScreen>
         ListView(padding: const EdgeInsets.all(16), children: [
           const AdminHeaderCard(icon: Icons.preview_outlined,
             title: 'Design first. Book after approval.',
-            subtitle: 'Design a card or banner. Use a private 24-hour preview or a timed public trial. Only bookings reserve placement; paid campaigns may show in Local Deals.'),
+            subtitle: 'Design first, preview privately or run a timed Home trial. Book Home or a separate Local Deal with its own price, dates and payments. Local Deals require an offer.'),
           Align(alignment: Alignment.centerLeft, child: FilledButton.icon(
             onPressed: _busy ? null : () => _edit(), icon: const Icon(Icons.add),
             label: const Text('New draft'))),

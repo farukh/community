@@ -18,6 +18,8 @@ internal static class PromotionRules
         ["Emergency", "Security", "Maintenance", "Water", "Shuttle"], StringComparer.OrdinalIgnoreCase);
     internal static bool CanEnable(string code) => !Protected.Contains(code);
     internal static string FeaturedFor(string category) => "featured:" + category;
+    // Local Deals are independent per-business/day inventory, not shared Home or Featured lanes.
+    internal static string DealFor(int contactId) => "deal:" + contactId.ToString(System.Globalization.CultureInfo.InvariantCulture);
     private static readonly TimeSpan PakistanOffset = TimeSpan.FromHours(5);
     private static readonly TimeSpan HomeFreshness = TimeSpan.FromMinutes(15);
     internal static DateOnly Today(TimeProvider clock) => PakistanDate(clock.GetUtcNow());
@@ -49,7 +51,7 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
 
     [HttpGet("active-v11")]
     public async Task<ActivePromotionsDto> ActiveV11(CancellationToken ct, [FromQuery] bool includeCreative = false,
-        [FromQuery] bool includeTrial = false)
+        [FromQuery] bool includeTrial = false, [FromQuery] bool includeDeals = false)
     {
         var now = clock.GetUtcNow();
         var today = PromotionRules.PakistanDate(now);
@@ -61,16 +63,18 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
                 on contact.Category equals category.Code
             where slot.Day == today && !slot.Promotion.Paused && !slot.Promotion.Cancelled
                 && slot.Promotion.AmountReceived >= slot.Promotion.AmountBilled && category.AllowPromotions
+                && (slot.Promotion.Package != PromotionPackage.Deal ||
+                    (CampaignFeatures.Enabled && includeCreative && includeDeals))
             orderby slot.PromotionId
             select new { slot.Placement, Category = category.Code, Business = new PublicPromotionDto(
                 contact.Id, contact.Name, contact.Description, contact.PhoneNumber, contact.SecondaryNumber,
                 contact.WhatsAppNumber, category.Name,
-                includeCreative && slot.Placement == PromotionRules.Home && slot.Promotion.ShowVisitingCard,
-                includeCreative && slot.Placement == PromotionRules.Home ? slot.Promotion.HomeImage : null,
+                includeCreative && (slot.Placement == PromotionRules.Home || slot.Promotion.Package == PromotionPackage.Deal) && slot.Promotion.ShowVisitingCard,
+                includeCreative && (slot.Placement == PromotionRules.Home || slot.Promotion.Package == PromotionPackage.Deal) ? slot.Promotion.HomeImage : null,
                 includeCreative && slot.Placement == PromotionRules.Home ? slot.PromotionId : null,
-                CampaignFeatures.Enabled && includeCreative && slot.Placement == PromotionRules.Home ? slot.Promotion.CampaignOffer : null,
-                CampaignFeatures.Enabled && includeCreative && slot.Placement == PromotionRules.Home && slot.Promotion.CampaignOffer != null ? slot.Promotion.StartsOn : null,
-                CampaignFeatures.Enabled && includeCreative && slot.Placement == PromotionRules.Home && slot.Promotion.CampaignOffer != null ? slot.Promotion.EndsOn : null) }
+                CampaignFeatures.Enabled && includeCreative && (slot.Placement == PromotionRules.Home || slot.Promotion.Package == PromotionPackage.Deal) ? slot.Promotion.CampaignOffer : null,
+                CampaignFeatures.Enabled && includeCreative && (slot.Placement == PromotionRules.Home || slot.Promotion.Package == PromotionPackage.Deal) && slot.Promotion.CampaignOffer != null ? slot.Promotion.StartsOn : null,
+                CampaignFeatures.Enabled && includeCreative && (slot.Placement == PromotionRules.Home || slot.Promotion.Package == PromotionPackage.Deal) && slot.Promotion.CampaignOffer != null ? slot.Promotion.EndsOn : null) }
         ).ToListAsync(ct);
         var eligible = visible.Where(x => PromotionRules.CanEnable(x.Category)).ToList();
         var paidHome = eligible.Where(x => x.Placement == PromotionRules.Home).ToList();
@@ -85,7 +89,12 @@ public sealed class PromotionsController(ApplicationDbContext db, TimeProvider c
         return new(sponsors,
             eligible.Where(x => x.Placement == PromotionRules.FeaturedFor(x.Category))
                 .Select(x => x.Business.ContactId).Distinct().ToList(),
-            PromotionRules.HomeExpiry(now, today));
+            PromotionRules.HomeExpiry(now, today),
+            CampaignFeatures.Enabled && includeCreative && includeDeals
+                ? eligible.Where(x => x.Placement == PromotionRules.DealFor(x.Business.ContactId) &&
+                    !string.IsNullOrWhiteSpace(x.Business.CampaignOffer))
+                    .Select(x => x.Business).DistinctBy(x => x.ContactId).ToList()
+                : null);
     }
 }
 
@@ -160,6 +169,36 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         return NoContent();
     }
 
+    [HttpGet("{id:int}/deal-creative")]
+    public async Task<ActionResult<HomeCreativeDto>> GetDealCreative(int id, CancellationToken ct)
+    {
+        if (!CampaignFeatures.Enabled) return NotFound();
+        var creative = await db.Promotions.AsNoTracking()
+            .Where(x => x.Id == id && x.Package == PromotionPackage.Deal)
+            .Select(x => new HomeCreativeDto(x.ShowVisitingCard, x.HomeImage, x.CampaignOffer)).SingleOrDefaultAsync(ct);
+        return creative is null ? NotFound() : creative;
+    }
+
+    [HttpPut("{id:int}/deal-creative")]
+    [RequestSizeLimit(750_000)]
+    public async Task<IActionResult> SetDealCreative(int id, HomeCreativeDto request, CancellationToken ct)
+    {
+        if (!CampaignFeatures.Enabled) return NotFound();
+        var booking = await db.Promotions.SingleOrDefaultAsync(x => x.Id == id && x.Package == PromotionPackage.Deal, ct);
+        if (booking is null) return NotFound();
+        if (booking.Cancelled || booking.EndsOn < Today)
+            return BadRequest(new { message = "This booking cannot show a Local Deal." });
+        if (!CampaignFeatures.ValidDesign(request) || CampaignFeatures.NormalizeOffer(request.CampaignOffer) is null)
+            return BadRequest(new { message = "Choose a valid design and enter a Local Deal offer of up to 80 characters." });
+        booking.ShowVisitingCard = request.ShowVisitingCard;
+        booking.HomeImage = request.HomeImage;
+        booking.CampaignOffer = CampaignFeatures.NormalizeOffer(request.CampaignOffer);
+        booking.Version = Guid.NewGuid();
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Changed(); }
+        return NoContent();
+    }
+
     // Only bounded raster PNGs are accepted, never SVG, HTML, or remote URLs.
     internal static bool ValidHomeImage(byte[] png)
     {
@@ -207,7 +246,13 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         CreatePromotionRequest request, Promotion? existing, CancellationToken ct)
     {
         if (!Enum.IsDefined(request.Package))
-            return BadRequest(new { message = "Choose one of the three packages." });
+            return BadRequest(new { message = "Choose a valid placement package." });
+        var deal = request.Package == PromotionPackage.Deal;
+        if ((deal || existing?.Package == PromotionPackage.Deal) && !CampaignFeatures.Enabled)
+            return NotFound();
+        // Never let an old client accidentally change a deal booking into a different product.
+        if (existing?.Package == PromotionPackage.Deal && (!deal || existing.ContactId != request.ContactId))
+            return Conflict(new { message = "Cancel this Local Deal and create a new draft to change its business or placement." });
         if (request.StartsOn < Today || request.EndsOn.DayNumber - request.StartsOn.DayNumber is < 0 or > 30)
             return BadRequest(new { message = "Choose 1 to 31 days starting today or later (Pakistan time)." });
         if (!PromotionRules.ValidMoney(request.AmountBilled))
@@ -227,14 +272,19 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         {
             if (!CampaignFeatures.Enabled) return NotFound();
             if (existing != null || request.Package == PromotionPackage.Featured)
-                return BadRequest(new { message = "A preview can become a new Home or Both booking only." });
+                return BadRequest(new { message = "A preview can become a new Home, Both or Local Deal booking only." });
             draft = await db.PromotionPreviewDrafts.SingleOrDefaultAsync(x => x.Id == draftId, ct);
             if (draft == null || draft.Converted || draft.ContactId != request.ContactId)
                 return Conflict(new { message = "This preview was changed or already booked. Refresh your drafts." });
         }
 
-        var home = request.Package != PromotionPackage.Featured;
-        var featured = request.Package != PromotionPackage.Home;
+        if (deal && (draft is null
+                ? existing?.Package != PromotionPackage.Deal || string.IsNullOrWhiteSpace(existing.CampaignOffer)
+                : string.IsNullOrWhiteSpace(draft.CampaignOffer)))
+            return BadRequest(new { message = "Save a campaign draft with an offer before booking a Local Deal." });
+
+        var home = request.Package is PromotionPackage.Home or PromotionPackage.Both;
+        var featured = request.Package is PromotionPackage.Featured or PromotionPackage.Both;
         if (request.SharedHome && !home)
             return BadRequest(new { message = "Shared Home needs a Home Sponsor or Both package." });
 
@@ -242,6 +292,7 @@ public sealed class AdminPromotionsController(ApplicationDbContext db, TimeProvi
         var placements = new List<(string Key, int Count)>();
         if (home) placements.Add((PromotionRules.Home, request.SharedHome ? 1 : PromotionRules.Capacity));
         if (featured) placements.Add((featureKey, 1));
+        if (deal) placements.Add((PromotionRules.DealFor(request.ContactId), 1));
         var keys = placements.Select(x => x.Key).ToArray();
         var existingId = existing?.Id ?? 0;
         var booked = await db.PromotionSlots.AsNoTracking().Where(x => keys.Contains(x.Placement)
